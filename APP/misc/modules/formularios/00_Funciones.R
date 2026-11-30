@@ -231,17 +231,17 @@ ObtenerFormularioCatalogo <- function(codigo) {
     datos <- tibble::as_tibble(datos)
   }
   alias <- c(
-    orden = "Orden", numero = "Orden", codigo = "CodigoCampo", codigo_campo = "CodigoCampo",
-    etiqueta = "Etiqueta", tipo = "Tipo", obligatorio = "Obligatorio",
-    valor_predeterminado = "ValorPredeterminado", valores_permitidos = "ValoresPermitidos",
-    valor_requerido = "ValorRequerido", campo_pdf = "CampoPdf", campo_si = "CampoSi",
-    campo_no = "CampoNo"
+    orden = "Orden", numero = "Orden", codigo = "CodigoCampo", codigocampo = "CodigoCampo",
+    codigo_campo = "CodigoCampo", etiqueta = "Etiqueta", tipo = "Tipo",
+    obligatorio = "Obligatorio", valorpredeterminado = "ValorPredeterminado",
+    valor_predeterminado = "ValorPredeterminado", valorespermitidos = "ValoresPermitidos",
+    valores_permitidos = "ValoresPermitidos", valorrequerido = "ValorRequerido",
+    valor_requerido = "ValorRequerido", campopdf = "CampoPdf", campo_pdf = "CampoPdf",
+    camposi = "CampoSi", campo_si = "CampoSi", campono = "CampoNo", campo_no = "CampoNo"
   )
-  for (origen in names(alias)) {
-    destino <- unname(alias[[origen]])
-    if (origen %in% names(datos) && !destino %in% names(datos)) {
-      names(datos)[names(datos) == origen] <- destino
-    }
+  for (origen in names(datos)) {
+    destino <- unname(alias[[tolower(origen)]])
+    if (length(destino) && !destino %in% names(datos)) names(datos)[names(datos) == origen] <- destino
   }
   esenciales <- c("Orden", "CodigoCampo", "Etiqueta", "Tipo", "Obligatorio")
   faltantes <- setdiff(esenciales, names(datos))
