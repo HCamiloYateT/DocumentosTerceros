@@ -1,7 +1,8 @@
 # Constantes del módulo Formularios ----
 .FOR_MAX_PDF <- 16 * 1024^2
 .FOR_COLUMNAS_MAPEO <- c(
-  "Orden", "CodigoCampo", "Etiqueta", "Tipo", "Obligatorio", "ValorPredeterminado",\n  "ValoresPermitidos", "ValorRequerido", "CampoPdf", "CampoSi", "CampoNo"
+  "Orden", "CodigoCampo", "Etiqueta", "Tipo", "Obligatorio", "ValorPredeterminado",
+  "ValoresPermitidos", "ValorRequerido", "CampoPdf", "CampoSi", "CampoNo"
 )
 
 .FOR_FINALIDADES_FT_GN_05 <- tibble::tribble(
