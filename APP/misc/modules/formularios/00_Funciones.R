@@ -306,6 +306,7 @@ GuardarFormularioCatalogo <- function(formulario, archivo_pdf, usuario, analisis
   analisis <- analisis %||% AnalizarFormularioPDF(destino)
   finalidades <- formulario$finalidades %||% anterior$finalidades %||% .FOR_FINALIDADES_FT_GN_05
   campos <- formulario$campos %||% anterior$campos %||% .for_campos_desde_finalidades(finalidades)
+  campos <- .for_normalizar_mapeo_formulario(campos)
   nuevo <- list(
     codigo = codigo, codigo_documento = trimws(formulario$codigo_documento),
     nombre = trimws(formulario$nombre),
