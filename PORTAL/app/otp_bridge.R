@@ -73,18 +73,30 @@
     raw_value <- answers[[field$codigo]]
     type <- if (is.null(field$tipo)) "SI_NO" else toupper(field$tipo)
     required <- if (is.null(field$obligatorio)) TRUE else isTRUE(field$obligatorio)
+    allowed_text <- if (is.null(field$valores_permitidos)) "" else field$valores_permitidos
+    allowed <- trimws(strsplit(allowed_text, "|", fixed = TRUE)[[1L]])
+    allowed <- toupper(allowed[nzchar(allowed)])
+    required_value <- if (is.null(field$valor_requerido)) "" else {
+      toupper(trimws(as.character(field$valor_requerido)))
+    }
     if (identical(type, "SI_NO")) {
       value <- if (is.null(raw_value)) "" else toupper(trimws(as.character(raw_value)))
-      if (length(value) != 1L || !value %in% c("SI", "NO")) .bridge_fail("FORM_INVALID")
+      if (length(value) != 1L || (nzchar(value) && !value %in% c("SI", "NO")) ||
+          (required && !nzchar(value))) {
+        .bridge_fail("FORM_INVALID")
+      }
     } else if (identical(type, "TEXTO")) {
       value <- if (is.null(raw_value)) "" else trimws(as.character(raw_value))
       if (length(value) != 1L || (required && !nzchar(value))) .bridge_fail("FORM_INVALID")
     } else if (identical(type, "CASILLA")) {
-      value <- isTRUE(raw_value) || identical(toupper(as.character(raw_value)), "SI")
-      if (required && !value) .bridge_fail("FORM_INVALID")
+      selected <- isTRUE(raw_value) || identical(toupper(as.character(raw_value)), "SI")
+      value <- if (selected) "SI" else "NO"
+      if (required && !selected && !nzchar(required_value)) .bridge_fail("FORM_INVALID")
     } else {
       .bridge_fail("FORM_INVALID")
     }
+    if (length(allowed) && nzchar(value) && !toupper(value) %in% allowed) .bridge_fail("FORM_INVALID")
+    if (nzchar(required_value) && !identical(toupper(value), required_value)) .bridge_fail("FORM_INVALID")
   }
   invisible(TRUE)
 }
