@@ -120,6 +120,13 @@ AnalizarFormularioPDF <- function(archivo) {
         etiqueta = as.character(.for_valor_catalogo(fila, "Etiqueta", "etiqueta")),
         tipo = as.character(.for_valor_catalogo(fila, "Tipo", "tipo", "TEXTO")),
         obligatorio = isTRUE(as.logical(obligatorio)),
+        valor_predeterminado = as.character(.for_valor_catalogo(
+          fila, "ValorPredeterminado", "valor_predeterminado"
+        )),
+        valores_permitidos = as.character(.for_valor_catalogo(
+          fila, "ValoresPermitidos", "valores_permitidos"
+        )),
+        valor_requerido = as.character(.for_valor_catalogo(fila, "ValorRequerido", "valor_requerido")),
         campo_pdf = as.character(.for_valor_catalogo(fila, "CampoPdf", "campo_pdf")),
         campo_si = as.character(.for_valor_catalogo(fila, "CampoSi", "campo_si")),
         campo_no = as.character(.for_valor_catalogo(fila, "CampoNo", "campo_no"))
