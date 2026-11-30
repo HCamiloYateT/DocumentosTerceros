@@ -75,8 +75,32 @@ AnalizarFormularioPDF <- function(archivo) {
   invisible(destino)
 }
 
+.for_filas_catalogo <- function(datos, nombre) {
+  if (is.data.frame(datos) || is.matrix(datos)) {
+    total <- base::nrow(datos)
+    return(lapply(seq_len(total), function(i) datos[i, , drop = FALSE]))
+  }
+  if (!is.list(datos) || !length(datos)) return(list())
+  if (all(vapply(datos, is.list, logical(1)))) return(unname(datos))
+  convertido <- tryCatch(
+    as.data.frame(datos, stringsAsFactors = FALSE, optional = TRUE),
+    error = function(e) NULL
+  )
+  if (is.null(convertido)) stop("La estructura de ", nombre, " no es válida.", call. = FALSE)
+  .for_filas_catalogo(convertido, nombre)
+}
+
+.for_valor_catalogo <- function(fila, nombre, alterno, predeterminado = "") {
+  valor <- fila[[nombre]] %||% fila[[alterno]] %||% predeterminado
+  if (!length(valor)) return(predeterminado)
+  valor[[1L]]
+}
+
 .for_formulario_json <- function(formulario) {
-  campos <- formulario$campos %||% .for_campos_desde_finalidades(formulario$finalidades)
+  finalidades <- formulario$finalidades %||% .FOR_FINALIDADES_FT_GN_05
+  campos <- formulario$campos %||% .for_campos_desde_finalidades(finalidades)
+  filas_campos <- .for_filas_catalogo(campos, "campos")
+  filas_finalidades <- .for_filas_catalogo(finalidades, "finalidades")
   list(
     codigo = formulario$codigo, codigo_documento = formulario$codigo_documento,
     nombre = formulario$nombre, descripcion = formulario$descripcion, tipo = formulario$tipo,
@@ -86,22 +110,29 @@ AnalizarFormularioPDF <- function(archivo) {
     hash_original = formulario$hash_original %||% NA_character_,
     hash_plantilla = formulario$hash_plantilla %||% NA_character_,
     actualizado_en = format(formulario$actualizado_en, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
-    campos_texto = as.list(formulario$campos_texto),
-    campos = lapply(seq_len(nrow(campos)), function(i) {
-      fila <- campos[i, , drop = FALSE]
+    campos_texto = as.list(formulario$campos_texto %||% character()),
+    campos = lapply(seq_along(filas_campos), function(i) {
+      fila <- filas_campos[[i]]
+      obligatorio <- .for_valor_catalogo(fila, "Obligatorio", "obligatorio", FALSE)
       list(
-        orden = as.integer(fila$Orden), codigo = as.character(fila$CodigoCampo),
-        etiqueta = as.character(fila$Etiqueta), tipo = as.character(fila$Tipo),
-        obligatorio = isTRUE(fila$Obligatorio), campo_pdf = as.character(fila$CampoPdf),
-        campo_si = as.character(fila$CampoSi), campo_no = as.character(fila$CampoNo)
+        orden = as.integer(.for_valor_catalogo(fila, "Orden", "orden", i)),
+        codigo = as.character(.for_valor_catalogo(fila, "CodigoCampo", "codigo")),
+        etiqueta = as.character(.for_valor_catalogo(fila, "Etiqueta", "etiqueta")),
+        tipo = as.character(.for_valor_catalogo(fila, "Tipo", "tipo", "TEXTO")),
+        obligatorio = isTRUE(as.logical(obligatorio)),
+        campo_pdf = as.character(.for_valor_catalogo(fila, "CampoPdf", "campo_pdf")),
+        campo_si = as.character(.for_valor_catalogo(fila, "CampoSi", "campo_si")),
+        campo_no = as.character(.for_valor_catalogo(fila, "CampoNo", "campo_no"))
       )
     }),
-    finalidades = lapply(seq_len(nrow(formulario$finalidades)), function(i) {
-      fila <- formulario$finalidades[i, , drop = FALSE]
+    finalidades = lapply(seq_along(filas_finalidades), function(i) {
+      fila <- filas_finalidades[[i]]
       list(
-        numero = as.integer(fila$Numero), codigo = as.character(fila$CodigoCampo),
-        etiqueta = as.character(fila$Etiqueta), campo_si = as.character(fila$CampoSi),
-        campo_no = as.character(fila$CampoNo)
+        numero = as.integer(.for_valor_catalogo(fila, "Numero", "numero", i)),
+        codigo = as.character(.for_valor_catalogo(fila, "CodigoCampo", "codigo")),
+        etiqueta = as.character(.for_valor_catalogo(fila, "Etiqueta", "etiqueta")),
+        campo_si = as.character(.for_valor_catalogo(fila, "CampoSi", "campo_si")),
+        campo_no = as.character(.for_valor_catalogo(fila, "CampoNo", "campo_no"))
       )
     })
   )
