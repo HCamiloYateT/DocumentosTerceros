@@ -212,29 +212,59 @@ ObtenerFormularioCatalogo <- function(codigo) {
   formulario
 }
 
+.for_logico_mapeo <- function(x) {
+  toupper(trimws(as.character(x))) %in% c("TRUE", "VERDADERO", "SI", "SÍ", "1", "X")
+}
+
+.for_normalizar_mapeo_formulario <- function(datos) {
+  datos <- tibble::as_tibble(datos)
+  esenciales <- c("Orden", "CodigoCampo", "Etiqueta", "Tipo", "Obligatorio")
+  faltantes <- setdiff(esenciales, names(datos))
+  if (length(faltantes)) stop("Faltan columnas: ", paste(faltantes, collapse = ", "), call. = FALSE)
+  predeterminados <- list(
+    ValorPredeterminado = "", ValoresPermitidos = "", ValorRequerido = "",
+    CampoPdf = "", CampoSi = "", CampoNo = ""
+  )
+  for (columna in names(predeterminados)) {
+    if (!columna %in% names(datos)) datos[[columna]] <- predeterminados[[columna]]
+  }
+  datos <- datos[, .FOR_COLUMNAS_MAPEO, drop = FALSE]
+  datos$Orden <- suppressWarnings(as.integer(datos$Orden))
+  datos$CodigoCampo <- toupper(trimws(as.character(datos$CodigoCampo)))
+  datos$Etiqueta <- trimws(as.character(datos$Etiqueta))
+  datos$Tipo <- toupper(trimws(as.character(datos$Tipo)))
+  datos$Obligatorio <- .for_logico_mapeo(datos$Obligatorio)
+  texto <- c("ValorPredeterminado", "ValoresPermitidos", "ValorRequerido",
+             "CampoPdf", "CampoSi", "CampoNo")
+  datos[texto] <- lapply(datos[texto], function(x) trimws(as.character(x)))
+  simples <- datos$Tipo %in% c("TEXTO", "CASILLA")
+  si_no <- datos$Tipo == "SI_NO"
+  if (any(is.na(datos$Orden)) || any(datos$Orden < 1L) || anyDuplicated(datos$Orden) ||
+      anyDuplicated(datos$CodigoCampo) || any(!grepl("^[A-Z][A-Z0-9_]*$", datos$CodigoCampo)) ||
+      any(!nzchar(datos$Etiqueta)) || any(!datos$Tipo %in% c("TEXTO", "CASILLA", "SI_NO")) ||
+      any(simples & !nzchar(datos$CampoPdf)) ||
+      any(si_no & (!nzchar(datos$CampoSi) | !nzchar(datos$CampoNo)))) {
+    stop("El mapeo de campos no es válido.", call. = FALSE)
+  }
+  validos <- mapply(function(valor, requerido, catalogo) {
+    opciones <- trimws(strsplit(catalogo, "|", fixed = TRUE)[[1L]])
+    opciones <- opciones[nzchar(opciones)]
+    objetivos <- c(valor, requerido)
+    objetivos <- objetivos[nzchar(objetivos)]
+    !length(opciones) || all(objetivos %in% opciones)
+  }, datos$ValorPredeterminado, datos$ValorRequerido, datos$ValoresPermitidos)
+  if (any(!validos)) {
+    stop("El valor predeterminado o requerido no pertenece a los valores permitidos.", call. = FALSE)
+  }
+  dplyr::arrange(datos, Orden)
+}
+
 LeerMapeoFormularioExcel <- function(archivo) {
   if (is.null(archivo)) return(NULL)
   validacion <- racafeValidateInputFile(archivo, accept = ".xlsx", max_size = 5 * 1024^2)
   if (!validacion$valid) stop(paste(validacion$errors, collapse = " "), call. = FALSE)
   datos <- openxlsx::read.xlsx(archivo$datapath, sheet = 1, check.names = FALSE)
-  faltantes <- setdiff(.FOR_COLUMNAS_MAPEO, names(datos))
-  if (length(faltantes)) stop("Faltan columnas: ", paste(faltantes, collapse = ", "), call. = FALSE)
-  datos <- tibble::as_tibble(datos[, .FOR_COLUMNAS_MAPEO, drop = FALSE])
-  datos$Orden <- suppressWarnings(as.integer(datos$Orden))
-  datos$Tipo <- toupper(trimws(datos$Tipo))
-  datos$Obligatorio <- as.logical(datos$Obligatorio)
-  texto <- datos$Tipo == "TEXTO"
-  casilla <- datos$Tipo == "CASILLA"
-  si_no <- datos$Tipo == "SI_NO"
-  campos_simples <- nzchar(trimws(datos$CampoPdf))
-  campos_si_no <- nzchar(trimws(datos$CampoSi)) & nzchar(trimws(datos$CampoNo))
-  if (any(is.na(datos$Orden)) || anyDuplicated(datos$Orden) || anyDuplicated(datos$CodigoCampo) ||
-      any(!nzchar(trimws(datos$CodigoCampo))) || any(!nzchar(trimws(datos$Etiqueta))) ||
-      any(!datos$Tipo %in% c("TEXTO", "CASILLA", "SI_NO")) || any(is.na(datos$Obligatorio)) ||
-      any((texto | casilla) & !campos_simples) || any(si_no & !campos_si_no)) {
-    stop("El mapeo de campos no es válido.", call. = FALSE)
-  }
-  dplyr::arrange(datos, Orden)
+  .for_normalizar_mapeo_formulario(datos)
 }
 
 GuardarFormularioCatalogo <- function(formulario, archivo_pdf, usuario, analisis = NULL, textos = list()) {
