@@ -224,7 +224,25 @@ ObtenerFormularioCatalogo <- function(codigo) {
 }
 
 .for_normalizar_mapeo_formulario <- function(datos) {
-  datos <- tibble::as_tibble(datos)
+  if (is.list(datos) && !is.data.frame(datos) && length(datos) &&
+      all(vapply(datos, is.list, logical(1)))) {
+    datos <- dplyr::bind_rows(datos)
+  } else {
+    datos <- tibble::as_tibble(datos)
+  }
+  alias <- c(
+    orden = "Orden", numero = "Orden", codigo = "CodigoCampo", codigocampo = "CodigoCampo",
+    codigo_campo = "CodigoCampo", etiqueta = "Etiqueta", tipo = "Tipo",
+    obligatorio = "Obligatorio", valorpredeterminado = "ValorPredeterminado",
+    valor_predeterminado = "ValorPredeterminado", valorespermitidos = "ValoresPermitidos",
+    valores_permitidos = "ValoresPermitidos", valorrequerido = "ValorRequerido",
+    valor_requerido = "ValorRequerido", campopdf = "CampoPdf", campo_pdf = "CampoPdf",
+    camposi = "CampoSi", campo_si = "CampoSi", campono = "CampoNo", campo_no = "CampoNo"
+  )
+  for (origen in names(datos)) {
+    destino <- unname(alias[[tolower(origen)]])
+    if (length(destino) && !destino %in% names(datos)) names(datos)[names(datos) == origen] <- destino
+  }
   esenciales <- c("Orden", "CodigoCampo", "Etiqueta", "Tipo", "Obligatorio")
   faltantes <- setdiff(esenciales, names(datos))
   if (length(faltantes)) stop("Faltan columnas: ", paste(faltantes, collapse = ", "), call. = FALSE)
