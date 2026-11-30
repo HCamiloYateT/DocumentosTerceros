@@ -240,8 +240,10 @@ ObtenerFormularioCatalogo <- function(codigo) {
     camposi = "CampoSi", campo_si = "CampoSi", campono = "CampoNo", campo_no = "CampoNo"
   )
   for (origen in names(datos)) {
-    destino <- unname(alias[[tolower(origen)]])
-    if (length(destino) && !destino %in% names(datos)) names(datos)[names(datos) == origen] <- destino
+    clave <- tolower(origen)
+    if (!clave %in% names(alias)) next
+    destino <- unname(alias[[clave]])
+    if (!destino %in% names(datos)) names(datos)[names(datos) == origen] <- destino
   }
   esenciales <- c("Orden", "CodigoCampo", "Etiqueta", "Tipo", "Obligatorio")
   faltantes <- setdiff(esenciales, names(datos))
