@@ -403,12 +403,17 @@
       row.className = 'purpose-row';
       const number = document.createElement('span');
       number.className = 'purpose-number';
-      number.textContent = String(field.numero).padStart(2, '0');
+      number.textContent = String(field.orden || field.numero).padStart(2, '0');
       const label = document.createElement('p');
-      label.textContent = field.etiqueta;
+      const requiredValue = String(field.valor_requerido || '').trim();
+      label.textContent = `${field.etiqueta}${requiredValue ? ` (Debe ser: ${requiredValue})` :
+        field.obligatorio ? ' *' : ''}`;
       const choices = document.createElement('div');
       choices.className = 'purpose-choices';
       const type = (field.tipo || 'TEXTO').toUpperCase();
+      const initialValue = saved[field.codigo] ?? field.valor_predeterminado ?? '';
+      const allowedValues = String(field.valores_permitidos || '').split('|')
+        .map(value => value.trim()).filter(Boolean);
       if (type === 'SI_NO') ['SI', 'NO'].forEach(value => {
         const option = document.createElement('label');
         const input = document.createElement('input');
@@ -416,18 +421,36 @@
         input.name = `purpose-${field.codigo}`;
         input.value = value;
         input.dataset.formField = field.codigo;
-        input.required = Boolean(field.obligatorio);
-        input.checked = saved[field.codigo] === value;
+        input.required = Boolean(field.obligatorio || requiredValue);
+        input.checked = String(initialValue).toUpperCase() === value;
         option.append(input, value === 'SI' ? 'Sí' : 'No');
         choices.append(option);
       });
-      if (type === 'TEXTO') {
+      if (type === 'TEXTO' && allowedValues.length) {
+        const select = document.createElement('select');
+        select.className = 'form-control';
+        select.dataset.formField = field.codigo;
+        select.required = Boolean(field.obligatorio || requiredValue);
+        const emptyOption = document.createElement('option');
+        emptyOption.value = '';
+        emptyOption.textContent = 'Seleccione una opción';
+        select.append(emptyOption);
+        allowedValues.forEach(value => {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = value;
+          option.selected = String(initialValue) === value;
+          select.append(option);
+        });
+        choices.append(select);
+      }
+      if (type === 'TEXTO' && !allowedValues.length) {
         const input = document.createElement('input');
         input.type = 'text';
         input.className = 'form-control';
         input.dataset.formField = field.codigo;
-        input.required = Boolean(field.obligatorio);
-        input.value = saved[field.codigo] || '';
+        input.required = Boolean(field.obligatorio || requiredValue);
+        input.value = initialValue;
         choices.append(input);
       }
       if (type === 'CASILLA') {
@@ -436,8 +459,8 @@
         input.type = 'checkbox';
         input.dataset.formField = field.codigo;
         input.value = 'SI';
-        input.required = Boolean(field.obligatorio);
-        input.checked = saved[field.codigo] === true || saved[field.codigo] === 'SI';
+        input.required = Boolean(field.obligatorio || requiredValue === 'SI');
+        input.checked = initialValue === true || String(initialValue).toUpperCase() === 'SI';
         option.append(input, 'Acepto');
         choices.append(option);
       }
@@ -487,7 +510,9 @@
     const answers = {};
     document.querySelectorAll('[data-form-field]').forEach(control => {
       if (control.type === 'radio' && control.checked) answers[control.dataset.formField] = control.value;
-      if (control.type === 'text') answers[control.dataset.formField] = control.value.trim();
+      if (control.type === 'text' || control.tagName === 'SELECT') {
+        answers[control.dataset.formField] = control.value.trim();
+      }
       if (control.type === 'checkbox') answers[control.dataset.formField] = control.checked;
     });
     return answers;
