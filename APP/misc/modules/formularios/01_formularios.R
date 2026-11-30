@@ -6,6 +6,11 @@
 
 .formularios_mapeo_vacio <- function() .FOR_CAMPOS_FT_GN_05[0, , drop = FALSE]
 
+.formularios_opciones_campos <- function(campos) {
+  if (!base::nrow(campos)) return(character())
+  stats::setNames(campos$CodigoCampo, paste0(campos$Orden, " · ", campos$Etiqueta))
+}
+
 .formularios_mapeo_detectado <- function(resultado) {
   origen <- if (length(resultado$campos_pdf)) resultado$campos_pdf else resultado$campos_sugeridos
   if (!length(origen)) return(.formularios_mapeo_vacio())
@@ -17,7 +22,8 @@
     tibble::tibble(
       Orden = i, CodigoCampo = toupper(gsub("[^A-Za-z0-9]+", "_", nombre)),
       Etiqueta = campo$etiqueta %||% nombre, Tipo = tipo, Obligatorio = FALSE,
-      CampoPdf = nombre, CampoSi = "", CampoNo = ""
+      ValorPredeterminado = "", ValoresPermitidos = if (tipo == "CASILLA") "SI|NO" else "",
+      ValorRequerido = "", CampoPdf = nombre, CampoSi = "", CampoNo = ""
     )
   }))
 }
@@ -99,6 +105,42 @@
           TablaVancouverUI(ns("tabla_textos"), descargable = FALSE),
           hr(),
           p("El mapeo define cómo se presentan y diligencian los campos detectados en el portal."),
+          racafeInputSelect("campo_seleccionado", "Campo configurado", choices = character(),
+                            selected = NULL, empty = TRUE, ns = ns),
+          racafeActionBar(
+            left = racafeButton("nuevo_campo", "Nuevo campo", icon = "plus",
+                                variant = "secondary", ns = ns),
+            right = racafeButtonDelete("eliminar_campo", "Eliminar campo", ns = ns)
+          ),
+          racafeFormRow(
+            columns = 2, responsive = "auto",
+            racafeInputText("campo_codigo", "Código de respuesta", required = TRUE, ns = ns),
+            racafeInputText("campo_etiqueta", "Etiqueta visible", required = TRUE, ns = ns)
+          ),
+          racafeFormRow(
+            columns = 2, responsive = "auto",
+            racafeInputSelect("campo_tipo", "Tipo de campo",
+                              choices = c("Texto" = "TEXTO", "Casilla" = "CASILLA", "Sí / No" = "SI_NO"),
+                              selected = "TEXTO", empty = FALSE, ns = ns),
+            racafeInputSwitch("campo_obligatorio", "Campo obligatorio", value = FALSE, ns = ns)
+          ),
+          racafeInputText("campo_predeterminado", "Valor predeterminado",
+                          help = "Se carga inicialmente, pero el tercero puede modificarlo.", ns = ns),
+          racafeInputText("campo_permitidos", "Valores permitidos",
+                          help = "Separe las opciones con |. Ejemplo: SÍ|NO|NO APLICA.", ns = ns),
+          racafeInputText("campo_requerido", "Valor requerido para guardar",
+                          help = "Si se informa, el formulario solo se almacena cuando coincide.", ns = ns),
+          racafeFormRow(
+            columns = 3, responsive = "auto",
+            racafeInputText("campo_pdf", "Campo PDF", ns = ns),
+            racafeInputText("campo_si", "Campo PDF: Sí", ns = ns),
+            racafeInputText("campo_no", "Campo PDF: No", ns = ns)
+          ),
+          racafeActionBar(
+            left = NULL,
+            right = racafeButtonSave("guardar_campo", "Guardar campo", ns = ns)
+          ),
+          hr(),
           racafeInputFile("archivo_mapeo", "Modificar mapeo desde Excel", accept = ".xlsx",
                           max_size = 5 * 1024^2, ns = ns),
           racafeActionBar(
@@ -115,12 +157,24 @@
 
 FormulariosUI <- function(id) {
   ns <- NS(id)
-  uiOutput(ns("contenido"))
+  tagList(
+    conditionalPanel(
+      condition = "output.autorizado", ns = ns,
+      .formularios_contenido_ui(ns)
+    ),
+    conditionalPanel(
+      condition = "!output.autorizado", ns = ns,
+      racafePanel(
+        "Acceso restringido",
+        p("La administración está disponible para el grupo ANALÍTICA y el usuario PAPUENTES.")
+      )
+    )
+  )
 }
 
 FormulariosServer <- function(id, usuario, grupo, recarga) {
   moduleServer(id, function(input, output, session) {
-    campos <- reactiveVal(.FOR_CAMPOS_FT_GN_05)
+    campos <- reactiveVal(.for_normalizar_mapeo_formulario(.FOR_CAMPOS_FT_GN_05))
     analisis <- reactiveVal(NULL)
     modificaciones <- reactiveVal(tibble::tibble(
       Id = character(), Pagina = integer(), TextoOriginal = character(), Nuevo = character(),
@@ -132,15 +186,51 @@ FormulariosServer <- function(id, usuario, grupo, recarga) {
         identical(toupper(usuario()), "PAPUENTES")
     )
 
-    output$contenido <- renderUI({
-      if (!autorizado()) {
-        return(racafePanel(
-          "Acceso restringido",
-          p("La administración está disponible para el grupo ANALÍTICA y el usuario PAPUENTES.")
-        ))
-      }
-      .formularios_contenido_ui(session$ns)
-    })
+    output$autorizado <- renderText(tolower(as.character(autorizado())))
+    outputOptions(output, "autorizado", suspendWhenHidden = FALSE)
+
+    .requiere_acceso <- function() {
+      if (isTRUE(autorizado())) return(TRUE)
+      racafeNotify(session, "Acceso restringido", "No tiene permisos para administrar formularios.",
+                   type = "error")
+      FALSE
+    }
+
+    .actualizar_selector_campos <- function(seleccionado = NULL) {
+      opciones <- .formularios_opciones_campos(campos())
+      racafeUpdateSelect(session, "campo_seleccionado", choices = opciones,
+                         selected = seleccionado %||% if (length(opciones)) unname(opciones[[1L]]) else NULL)
+    }
+
+    .limpiar_editor_campo <- function() {
+      updateTextInput(session, "campo_codigo", value = "")
+      updateTextInput(session, "campo_etiqueta", value = "")
+      racafeUpdateSelect(session, "campo_tipo", choices = c("Texto" = "TEXTO", "Casilla" = "CASILLA",
+                                                            "Sí / No" = "SI_NO"), selected = "TEXTO")
+      racafeUpdateSwitch(session, "campo_obligatorio", FALSE)
+      updateTextInput(session, "campo_predeterminado", value = "")
+      updateTextInput(session, "campo_permitidos", value = "")
+      updateTextInput(session, "campo_requerido", value = "")
+      updateTextInput(session, "campo_pdf", value = "")
+      updateTextInput(session, "campo_si", value = "")
+      updateTextInput(session, "campo_no", value = "")
+    }
+
+    .cargar_editor_campo <- function(codigo) {
+      fila <- campos()[campos()$CodigoCampo == codigo, , drop = FALSE]
+      if (base::nrow(fila) != 1L) return(.limpiar_editor_campo())
+      updateTextInput(session, "campo_codigo", value = fila$CodigoCampo)
+      updateTextInput(session, "campo_etiqueta", value = fila$Etiqueta)
+      racafeUpdateSelect(session, "campo_tipo", choices = c("Texto" = "TEXTO", "Casilla" = "CASILLA",
+                                                            "Sí / No" = "SI_NO"), selected = fila$Tipo)
+      racafeUpdateSwitch(session, "campo_obligatorio", isTRUE(fila$Obligatorio))
+      updateTextInput(session, "campo_predeterminado", value = fila$ValorPredeterminado)
+      updateTextInput(session, "campo_permitidos", value = fila$ValoresPermitidos)
+      updateTextInput(session, "campo_requerido", value = fila$ValorRequerido)
+      updateTextInput(session, "campo_pdf", value = fila$CampoPdf)
+      updateTextInput(session, "campo_si", value = fila$CampoSi)
+      updateTextInput(session, "campo_no", value = fila$CampoNo)
+    }
 
     cargar_formulario <- function(codigo) {
       formulario <- ObtenerFormularioCatalogo(codigo)
@@ -150,7 +240,10 @@ FormulariosServer <- function(id, usuario, grupo, recarga) {
       racafeUpdateNumeric(session, "version", value = formulario$version)
       updateTextInput(session, "fecha_formato", value = format(as.Date(formulario$fecha_formato), "%Y-%m-%d"))
       racafeUpdateSwitch(session, "activo", formulario$activo)
-      campos(formulario$campos %||% .for_campos_desde_finalidades(formulario$finalidades))
+      campos(.for_normalizar_mapeo_formulario(
+        formulario$campos %||% .for_campos_desde_finalidades(formulario$finalidades)
+      ))
+      .actualizar_selector_campos(campos()$CodigoCampo[[1L]])
       analisis(formulario$analisis %||% NULL)
       cambios <- formulario$modificaciones_texto %||% list()
       modificaciones(.formularios_modificaciones(cambios, modificaciones()[0, ]))
@@ -159,12 +252,14 @@ FormulariosServer <- function(id, usuario, grupo, recarga) {
     }
 
     observeEvent(input$cargar_formulario, {
+      if (!.requiere_acceso()) return(invisible(NULL))
       tryCatch(cargar_formulario(input$formulario), error = function(e) {
         racafeNotify(session, "No fue posible cargar el formulario", conditionMessage(e), type = "error")
       })
     })
 
     observeEvent(input$nuevo_formulario, {
+      if (!.requiere_acceso()) return(invisible(NULL))
       updateTextInput(session, "codigo", value = "FORM_")
       updateTextInput(session, "codigo_documento", value = "")
       updateTextInput(session, "nombre", value = "")
@@ -172,6 +267,8 @@ FormulariosServer <- function(id, usuario, grupo, recarga) {
       updateTextInput(session, "fecha_formato", value = format(Sys.Date(), "%Y-%m-%d"))
       racafeUpdateSwitch(session, "activo", TRUE)
       campos(.formularios_mapeo_vacio())
+      .actualizar_selector_campos()
+      .limpiar_editor_campo()
       analisis(NULL)
       modificaciones(modificaciones()[0, ])
     })
@@ -189,12 +286,21 @@ FormulariosServer <- function(id, usuario, grupo, recarga) {
                          selected = if (length(opciones)) unname(opciones[[1L]]) else NULL)
     }
 
+    observeEvent(input$archivo_pdf, {
+      if (is.null(input$archivo_pdf)) return(invisible(NULL))
+      racafeNotify(session, "PDF cargado", input$archivo_pdf$name, type = "success")
+    })
+
     observeEvent(input$analizar_pdf, {
+      if (!.requiere_acceso()) return(invisible(NULL))
       tryCatch({
         resultado <- AnalizarFormularioPDF(input$archivo_pdf)
         analisis(resultado)
         modificaciones(modificaciones()[0, ])
-        if (!nrow(campos())) campos(.formularios_mapeo_detectado(resultado))
+        if (!base::nrow(campos())) {
+          campos(.for_normalizar_mapeo_formulario(.formularios_mapeo_detectado(resultado)))
+          .actualizar_selector_campos(if (base::nrow(campos())) campos()$CodigoCampo[[1L]] else NULL)
+        }
         .actualizar_textos(resultado)
         racafeNotify(
           session, "PDF analizado",
@@ -270,9 +376,68 @@ FormulariosServer <- function(id, usuario, grupo, recarga) {
       footer = reactive(paste(nrow(modificaciones()), "modificaciones"))
     )
 
+    observeEvent(input$campo_seleccionado, {
+      .cargar_editor_campo(input$campo_seleccionado %||% "")
+    }, ignoreInit = TRUE)
+
+    observeEvent(input$nuevo_campo, {
+      if (!.requiere_acceso()) return(invisible(NULL))
+      racafeUpdateSelect(session, "campo_seleccionado", choices = .formularios_opciones_campos(campos()),
+                         selected = NULL)
+      .limpiar_editor_campo()
+    })
+
+    observeEvent(input$guardar_campo, {
+      if (!.requiere_acceso()) return(invisible(NULL))
+      codigo <- toupper(gsub("[^A-Za-z0-9]+", "_", trimws(input$campo_codigo %||% "")))
+      etiqueta <- trimws(input$campo_etiqueta %||% "")
+      cond <- c("El código del campo es obligatorio" = !nzchar(codigo),
+                "La etiqueta del campo es obligatoria" = !nzchar(etiqueta))
+      if (any(cond)) {
+        sapply(names(cond)[cond], function(x) racafeNotify(session, "Campo incompleto", x, type = "error"))
+        return(invisible(NULL))
+      }
+      actual <- campos()
+      codigo_anterior <- input$campo_seleccionado %||% ""
+      orden <- if (codigo_anterior %in% actual$CodigoCampo) {
+        actual$Orden[match(codigo_anterior, actual$CodigoCampo)]
+      } else if (base::nrow(actual)) max(actual$Orden, na.rm = TRUE) + 1L else 1L
+      fila <- tibble::tibble(
+        Orden = as.integer(orden), CodigoCampo = codigo, Etiqueta = etiqueta,
+        Tipo = input$campo_tipo %||% "TEXTO", Obligatorio = isTRUE(input$campo_obligatorio),
+        ValorPredeterminado = trimws(input$campo_predeterminado %||% ""),
+        ValoresPermitidos = trimws(input$campo_permitidos %||% ""),
+        ValorRequerido = trimws(input$campo_requerido %||% ""),
+        CampoPdf = trimws(input$campo_pdf %||% ""), CampoSi = trimws(input$campo_si %||% ""),
+        CampoNo = trimws(input$campo_no %||% "")
+      )
+      conservar <- !actual$CodigoCampo %in% unique(c(codigo_anterior, codigo))
+      tryCatch({
+        campos(.for_normalizar_mapeo_formulario(dplyr::bind_rows(actual[conservar, , drop = FALSE], fila)))
+        .actualizar_selector_campos(codigo)
+        racafeNotify(session, "Campo guardado", etiqueta, type = "success")
+      }, error = function(e) {
+        racafeNotify(session, "No fue posible guardar el campo", conditionMessage(e), type = "error")
+      })
+    })
+
+    observeEvent(input$eliminar_campo, {
+      if (!.requiere_acceso()) return(invisible(NULL))
+      codigo <- input$campo_seleccionado %||% ""
+      actual <- campos()
+      campos(actual[actual$CodigoCampo != codigo, , drop = FALSE])
+      seleccionado <- if (base::nrow(campos())) campos()$CodigoCampo[[1L]] else NULL
+      .actualizar_selector_campos(seleccionado)
+      if (is.null(seleccionado)) .limpiar_editor_campo()
+      racafeNotify(session, "Campo eliminado", "El cambio se aplicará al guardar la versión.", type = "success")
+    })
+
     observeEvent(input$aplicar_mapeo, {
+      if (!.requiere_acceso()) return(invisible(NULL))
       tryCatch({
         campos(LeerMapeoFormularioExcel(input$archivo_mapeo))
+        seleccionado <- if (base::nrow(campos())) campos()$CodigoCampo[[1L]] else NULL
+        .actualizar_selector_campos(seleccionado)
         racafeNotify(session, "Mapeo aplicado", "Revise los campos antes de guardar la versión.", type = "success")
       }, error = function(e) {
         racafeNotify(session, "No fue posible aplicar el mapeo", conditionMessage(e), type = "error")
@@ -305,12 +470,16 @@ FormulariosServer <- function(id, usuario, grupo, recarga) {
     TablaVancouver(
       "tabla_campos", data = reactive(campos()), page_size = 10,
       nombre_archivo = "mapeo_formulario_pdf",
-      col_labels = c(Orden = "N.º", CodigoCampo = "Respuesta", CampoPdf = "Campo PDF",
+      col_labels = c(Orden = "N.º", CodigoCampo = "Respuesta", Etiqueta = "Etiqueta",
+                     Tipo = "Tipo", Obligatorio = "Obligatorio",
+                     ValorPredeterminado = "Predeterminado", ValoresPermitidos = "Permitidos",
+                     ValorRequerido = "Requerido para guardar", CampoPdf = "Campo PDF",
                      CampoSi = "Campo SI", CampoNo = "Campo NO"),
       footer = reactive(paste(nrow(campos()), "campos configurados"))
     )
 
     observeEvent(input$guardar_formulario, {
+      if (!.requiere_acceso()) return(invisible(NULL))
       formulario <- list(
         codigo = input$codigo %||% "", codigo_documento = input$codigo_documento %||% "",
         nombre = input$nombre %||% "", version = input$version,
@@ -354,7 +523,10 @@ FormulariosServer <- function(id, usuario, grupo, recarga) {
       })
     }, ignoreInit = TRUE)
 
-    observeEvent(TRUE, cargar_formulario("FORM_HABEAS"), once = TRUE)
+    observeEvent(autorizado(), {
+      if (!isTRUE(autorizado())) return(invisible(NULL))
+      cargar_formulario("FORM_HABEAS")
+    }, once = TRUE, ignoreInit = FALSE)
   })
 }
 
