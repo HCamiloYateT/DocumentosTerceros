@@ -186,7 +186,7 @@ FormulariosServer <- function(id, usuario, grupo, recarga) {
         identical(toupper(usuario()), "PAPUENTES")
     )
 
-    output$autorizado <- renderText(tolower(as.character(autorizado())))
+    output$autorizado <- renderText(if (isTRUE(autorizado())) "true" else "")
     outputOptions(output, "autorizado", suspendWhenHidden = FALSE)
 
     .requiere_acceso <- function() {
