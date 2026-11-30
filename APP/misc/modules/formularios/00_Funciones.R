@@ -238,6 +238,9 @@ ObtenerFormularioCatalogo <- function(codigo) {
       all(vapply(datos, is.list, logical(1))) && !es_columnar) {
     datos <- dplyr::bind_rows(datos)
   } else {
+    if (is.list(datos) && !is.data.frame(datos) && es_columnar) {
+      datos <- lapply(datos, unlist, recursive = TRUE, use.names = FALSE)
+    }
     datos <- tibble::as_tibble(datos)
   }
   for (origen in names(datos)) {
