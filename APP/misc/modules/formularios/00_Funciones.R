@@ -224,12 +224,6 @@ ObtenerFormularioCatalogo <- function(codigo) {
 }
 
 .for_normalizar_mapeo_formulario <- function(datos) {
-  if (is.list(datos) && !is.data.frame(datos) && length(datos) &&
-      all(vapply(datos, is.list, logical(1)))) {
-    datos <- dplyr::bind_rows(datos)
-  } else {
-    datos <- tibble::as_tibble(datos)
-  }
   alias <- c(
     orden = "Orden", numero = "Orden", codigo = "CodigoCampo", codigocampo = "CodigoCampo",
     codigo_campo = "CodigoCampo", etiqueta = "Etiqueta", tipo = "Tipo",
@@ -239,6 +233,13 @@ ObtenerFormularioCatalogo <- function(codigo) {
     valor_requerido = "ValorRequerido", campopdf = "CampoPdf", campo_pdf = "CampoPdf",
     camposi = "CampoSi", campo_si = "CampoSi", campono = "CampoNo", campo_no = "CampoNo"
   )
+  es_columnar <- any(tolower(names(datos)) %in% names(alias))
+  if (is.list(datos) && !is.data.frame(datos) && length(datos) &&
+      all(vapply(datos, is.list, logical(1))) && !es_columnar) {
+    datos <- dplyr::bind_rows(datos)
+  } else {
+    datos <- tibble::as_tibble(datos)
+  }
   for (origen in names(datos)) {
     clave <- tolower(origen)
     if (!clave %in% names(alias)) next
