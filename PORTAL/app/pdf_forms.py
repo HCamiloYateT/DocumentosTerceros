@@ -35,10 +35,21 @@ def fill_pdf(
         ),
         str(form["campos_texto"]["fecha"]): datetime.now().astimezone().strftime("%d/%m/%Y"),
     }
-    for purpose in form["finalidades"]:
-        value = str(answers.get(purpose["codigo"], "")).upper()
-        fields[str(purpose["campo_si"])] = "/Yes" if value == "SI" else "/Off"
-        fields[str(purpose["campo_no"])] = "/Yes" if value == "NO" else "/Off"
+    configured_fields = form.get("campos") or [
+        {**purpose, "tipo": "SI_NO"} for purpose in form.get("finalidades", [])
+    ]
+    for configured in configured_fields:
+        field_type = str(configured.get("tipo", "TEXTO")).upper()
+        value = answers.get(str(configured["codigo"]), "")
+        if field_type == "SI_NO":
+            normalized = str(value).upper()
+            fields[str(configured["campo_si"])] = "/Yes" if normalized == "SI" else "/Off"
+            fields[str(configured["campo_no"])] = "/Yes" if normalized == "NO" else "/Off"
+        elif field_type == "CASILLA":
+            checked = value is True or str(value).upper() == "SI"
+            fields[str(configured["campo_pdf"])] = "/Yes" if checked else "/Off"
+        else:
+            fields[str(configured["campo_pdf"])] = str(value)
 
     reader = PdfReader(str(template))
     writer = PdfWriter()
@@ -56,3 +67,4 @@ def fill_pdf(
         os.replace(temporary, output)
     finally:
         temporary.unlink(missing_ok=True)
+

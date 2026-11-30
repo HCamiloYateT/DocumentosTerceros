@@ -1,6 +1,8 @@
 # Constantes del módulo Formularios ----
 .FOR_MAX_PDF <- 16 * 1024^2
-.FOR_COLUMNAS_MAPEO <- c("Numero", "Etiqueta", "CampoSi", "CampoNo")
+.FOR_COLUMNAS_MAPEO <- c(
+  "Orden", "CodigoCampo", "Etiqueta", "Tipo", "Obligatorio", "CampoPdf", "CampoSi", "CampoNo"
+)
 
 .FOR_FINALIDADES_FT_GN_05 <- tibble::tribble(
   ~Numero, ~CodigoCampo, ~Etiqueta, ~CampoSi, ~CampoNo,
@@ -45,6 +47,12 @@
   "Casilla de verificación19", "Casilla de verificación20"
 )
 
+.FOR_CAMPOS_FT_GN_05 <- dplyr::transmute(
+  .FOR_FINALIDADES_FT_GN_05,
+  Orden = Numero, CodigoCampo, Etiqueta, Tipo = "SI_NO", Obligatorio = TRUE,
+  CampoPdf = "", CampoSi, CampoNo
+)
+
 .FOR_FT_GN_05_PREDETERMINADO <- list(
   codigo = "FORM_HABEAS",
   codigo_documento = "FT-GN-05",
@@ -58,5 +66,7 @@
   actualizado_en = as.POSIXct(Sys.time(), tz = "UTC"),
   actualizado_por = "SISTEMA",
   campos_texto = c(nombre = "Texto1", identificacion = "Texto2", fecha = "Texto3"),
+  campos = .FOR_CAMPOS_FT_GN_05,
   finalidades = .FOR_FINALIDADES_FT_GN_05
 )
+

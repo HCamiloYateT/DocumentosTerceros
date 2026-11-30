@@ -3,6 +3,8 @@
 .for_ruta_json <- function() file.path(.RUTAS_DOCUMENTOS$catalogos, "formularios.json")
 .for_ruta_historial <- function() file.path(.RUTAS_DOCUMENTOS$catalogos, "formularios_historial.rds")
 .for_plantilla_inicial <- function() file.path(.ruta_app, "recursos", "formularios", "FT-GN-05_v7.pdf")
+.for_python <- function() Sys.getenv("DOCUMENTOS_PYTHON", "/usr/local/bin/python3.10")
+.for_script_pdf <- function() file.path(dirname(.ruta_app), "PORTAL", "app", "pdf_admin.py")
 
 .for_ruta_absoluta <- function(ruta_relativa) {
   normalizePath(file.path(.RUTAS_DOCUMENTOS$raiz, ruta_relativa), winslash = "/", mustWork = FALSE)
@@ -14,6 +16,49 @@
   cabecera <- readBin(archivo$datapath, what = "raw", n = 5L)
   if (!identical(rawToChar(cabecera), "%PDF-")) stop("El archivo no es un PDF válido.", call. = FALSE)
   invisible(archivo$datapath)
+}
+
+.for_ejecutar_pdf <- function(argumentos) {
+  python <- .for_python()
+  script <- .for_script_pdf()
+  if (!file.exists(python) || !file.exists(script)) {
+    stop("El analizador de formularios PDF no está disponible.", call. = FALSE)
+  }
+  salida <- system2(python, c(shQuote(script), argumentos), stdout = TRUE, stderr = TRUE)
+  estado <- attr(salida, "status") %||% 0L
+  if (!identical(as.integer(estado), 0L)) {
+    stop("No fue posible analizar o convertir el PDF: ", paste(salida, collapse = " "), call. = FALSE)
+  }
+  invisible(salida)
+}
+
+AnalizarFormularioPDF <- function(archivo) {
+  if (is.list(archivo)) {
+    .for_validar_pdf(archivo)
+    ruta <- archivo$datapath
+  } else {
+    ruta <- normalizePath(archivo, winslash = "/", mustWork = TRUE)
+  }
+  salida <- tempfile(pattern = "analisis-pdf-", fileext = ".json")
+  on.exit(if (file.exists(salida)) unlink(salida, force = TRUE), add = TRUE)
+  .for_ejecutar_pdf(c("analyze", shQuote(ruta), shQuote(salida)))
+  jsonlite::fromJSON(salida, simplifyVector = FALSE)
+}
+
+.for_construir_pdf <- function(origen, destino, analisis, textos) {
+  configuracion <- tempfile(pattern = "config-pdf-", fileext = ".json")
+  resultado <- tempfile(pattern = "resultado-pdf-", fileext = ".json")
+  on.exit(unlink(c(configuracion, resultado), force = TRUE), add = TRUE)
+  campos <- if (isTRUE(analisis$acroform)) list() else analisis$campos_sugeridos %||% list()
+  contenido <- list(campos_nuevos = campos, textos = textos %||% list())
+  writeLines(
+    jsonlite::toJSON(contenido, auto_unbox = TRUE, null = "null", na = "null", pretty = TRUE),
+    configuracion, useBytes = TRUE
+  )
+  .for_ejecutar_pdf(c(
+    "build", shQuote(origen), shQuote(configuracion), shQuote(destino), shQuote(resultado)
+  ))
+  jsonlite::fromJSON(resultado, simplifyVector = FALSE)
 }
 
 .for_copiar_pdf <- function(origen, destino) {
@@ -31,14 +76,26 @@
 }
 
 .for_formulario_json <- function(formulario) {
+  campos <- formulario$campos %||% .for_campos_desde_finalidades(formulario$finalidades)
   list(
     codigo = formulario$codigo, codigo_documento = formulario$codigo_documento,
     nombre = formulario$nombre, descripcion = formulario$descripcion, tipo = formulario$tipo,
     version = as.integer(formulario$version),
     fecha_formato = format(as.Date(formulario$fecha_formato), "%Y-%m-%d"),
     activo = isTRUE(formulario$activo), archivo = formulario$archivo,
+    hash_original = formulario$hash_original %||% NA_character_,
+    hash_plantilla = formulario$hash_plantilla %||% NA_character_,
     actualizado_en = format(formulario$actualizado_en, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
     campos_texto = as.list(formulario$campos_texto),
+    campos = lapply(seq_len(nrow(campos)), function(i) {
+      fila <- campos[i, , drop = FALSE]
+      list(
+        orden = as.integer(fila$Orden), codigo = as.character(fila$CodigoCampo),
+        etiqueta = as.character(fila$Etiqueta), tipo = as.character(fila$Tipo),
+        obligatorio = isTRUE(fila$Obligatorio), campo_pdf = as.character(fila$CampoPdf),
+        campo_si = as.character(fila$CampoSi), campo_no = as.character(fila$CampoNo)
+      )
+    }),
     finalidades = lapply(seq_len(nrow(formulario$finalidades)), function(i) {
       fila <- formulario$finalidades[i, , drop = FALSE]
       list(
@@ -47,6 +104,14 @@
         campo_no = as.character(fila$CampoNo)
       )
     })
+  )
+}
+
+.for_campos_desde_finalidades <- function(finalidades) {
+  dplyr::transmute(
+    finalidades,
+    Orden = Numero, CodigoCampo, Etiqueta, Tipo = "SI_NO", Obligatorio = TRUE,
+    CampoPdf = "", CampoSi, CampoNo
   )
 }
 
@@ -124,17 +189,24 @@ LeerMapeoFormularioExcel <- function(archivo) {
   faltantes <- setdiff(.FOR_COLUMNAS_MAPEO, names(datos))
   if (length(faltantes)) stop("Faltan columnas: ", paste(faltantes, collapse = ", "), call. = FALSE)
   datos <- tibble::as_tibble(datos[, .FOR_COLUMNAS_MAPEO, drop = FALSE])
-  datos$Numero <- suppressWarnings(as.integer(datos$Numero))
-  datos$CodigoCampo <- sprintf("FINALIDAD_%02d", datos$Numero)
-  datos <- dplyr::select(datos, Numero, CodigoCampo, Etiqueta, CampoSi, CampoNo)
-  if (any(is.na(datos$Numero)) || anyDuplicated(datos$Numero) || any(!nzchar(trimws(datos$Etiqueta))) ||
-      any(!nzchar(trimws(datos$CampoSi))) || any(!nzchar(trimws(datos$CampoNo)))) {
+  datos$Orden <- suppressWarnings(as.integer(datos$Orden))
+  datos$Tipo <- toupper(trimws(datos$Tipo))
+  datos$Obligatorio <- as.logical(datos$Obligatorio)
+  texto <- datos$Tipo == "TEXTO"
+  casilla <- datos$Tipo == "CASILLA"
+  si_no <- datos$Tipo == "SI_NO"
+  campos_simples <- nzchar(trimws(datos$CampoPdf))
+  campos_si_no <- nzchar(trimws(datos$CampoSi)) & nzchar(trimws(datos$CampoNo))
+  if (any(is.na(datos$Orden)) || anyDuplicated(datos$Orden) || anyDuplicated(datos$CodigoCampo) ||
+      any(!nzchar(trimws(datos$CodigoCampo))) || any(!nzchar(trimws(datos$Etiqueta))) ||
+      any(!datos$Tipo %in% c("TEXTO", "CASILLA", "SI_NO")) || any(is.na(datos$Obligatorio)) ||
+      any((texto | casilla) & !campos_simples) || any(si_no & !campos_si_no)) {
     stop("El mapeo de campos no es válido.", call. = FALSE)
   }
-  dplyr::arrange(datos, Numero)
+  dplyr::arrange(datos, Orden)
 }
 
-GuardarFormularioCatalogo <- function(formulario, archivo_pdf, usuario) {
+GuardarFormularioCatalogo <- function(formulario, archivo_pdf, usuario, analisis = NULL, textos = list()) {
   codigo <- toupper(trimws(as.character(formulario$codigo)[1L]))
   if (!grepl("^FORM_[A-Z0-9_]+$", codigo)) stop("El código del formulario no es válido.", call. = FALSE)
   version <- suppressWarnings(as.integer(formulario$version))
@@ -142,24 +214,44 @@ GuardarFormularioCatalogo <- function(formulario, archivo_pdf, usuario) {
   catalogo <- ListarCatalogoFormularios()
   anterior <- catalogo[[codigo]]
   if (is.null(archivo_pdf) && is.null(anterior)) stop("Cargue el PDF del formulario.", call. = FALSE)
-  ruta_relativa <- file.path("catalogos", "formularios", codigo, sprintf("v%03d", version), "plantilla.pdf")
+  carpeta_relativa <- file.path("catalogos", "formularios", codigo, sprintf("v%03d", version))
+  ruta_relativa <- file.path(carpeta_relativa, "plantilla.pdf")
+  original_relativa <- file.path(carpeta_relativa, "original.pdf")
   destino <- .for_ruta_absoluta(ruta_relativa)
+  original <- .for_ruta_absoluta(original_relativa)
   if (!is.null(archivo_pdf)) {
     .for_validar_pdf(archivo_pdf)
-    .for_copiar_pdf(archivo_pdf$datapath, destino)
+    .for_copiar_pdf(archivo_pdf$datapath, original)
+    analisis <- analisis %||% AnalizarFormularioPDF(original)
+    dir.create(dirname(destino), recursive = TRUE, showWarnings = FALSE)
+    resultado_pdf <- .for_construir_pdf(original, destino, analisis, textos)
   } else if (!file.exists(destino) && !is.null(anterior) && file.exists(.for_ruta_absoluta(anterior$archivo))) {
     .for_copiar_pdf(.for_ruta_absoluta(anterior$archivo), destino)
+    resultado_pdf <- list(sha256 = digest::digest(file = destino, algo = "sha256"))
+  } else {
+    resultado_pdf <- list(sha256 = digest::digest(file = destino, algo = "sha256"))
   }
+  if (!file.exists(original)) {
+    origen_anterior <- anterior$archivo_original %||% anterior$archivo %||% ruta_relativa
+    .for_copiar_pdf(.for_ruta_absoluta(origen_anterior), original)
+  }
+  analisis <- analisis %||% AnalizarFormularioPDF(destino)
   finalidades <- formulario$finalidades %||% anterior$finalidades %||% .FOR_FINALIDADES_FT_GN_05
+  campos <- formulario$campos %||% anterior$campos %||% .for_campos_desde_finalidades(finalidades)
   nuevo <- list(
     codigo = codigo, codigo_documento = trimws(formulario$codigo_documento),
     nombre = trimws(formulario$nombre),
     descripcion = "Seleccione SI o NO para cada finalidad indicada en el formato oficial.",
     tipo = "PDF_ACROFORM", version = version,
     fecha_formato = as.Date(formulario$fecha_formato), activo = isTRUE(formulario$activo),
-    archivo = ruta_relativa, actualizado_en = as.POSIXct(Sys.time(), tz = "UTC"),
+    archivo = ruta_relativa, archivo_original = original_relativa,
+    hash_original = digest::digest(file = original, algo = "sha256"),
+    hash_plantilla = resultado_pdf$sha256 %||% digest::digest(file = destino, algo = "sha256"),
+    analisis = analisis, modificaciones_texto = textos,
+    actualizado_en = as.POSIXct(Sys.time(), tz = "UTC"),
     actualizado_por = trimws(usuario), campos_texto = c(nombre = "Texto1", identificacion = "Texto2",
                                                          fecha = "Texto3"),
+    campos = campos,
     finalidades = finalidades
   )
   if (!nzchar(nuevo$codigo_documento) || !nzchar(nuevo$nombre) || is.na(nuevo$fecha_formato)) {
@@ -182,3 +274,4 @@ GuardarFormularioCatalogo <- function(formulario, archivo_pdf, usuario) {
   })
   nuevo
 }
+

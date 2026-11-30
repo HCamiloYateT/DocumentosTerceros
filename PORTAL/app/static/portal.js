@@ -371,6 +371,10 @@
       nombre: 'Autorización tratamiento de datos personales proveedores – clientes',
       descripcion: 'Seleccione SI o NO para cada finalidad indicada en el formato oficial.',
       version: 7,
+      campos: previewPurposes.map((label, index) => ({
+        orden: index + 1, codigo: `FINALIDAD_${String(index + 1).padStart(2, '0')}`,
+        etiqueta: label, tipo: 'SI_NO', obligatorio: true
+      })),
       finalidades: previewPurposes.map((label, index) => ({
         numero: index + 1, codigo: `FINALIDAD_${String(index + 1).padStart(2, '0')}`, etiqueta: label
       }))
@@ -393,7 +397,8 @@
 
     const container = $('authorization-fields');
     container.querySelectorAll('.purpose-row').forEach(element => element.remove());
-    form.finalidades.forEach(field => {
+    const fields = form.campos || form.finalidades.map(field => ({...field, tipo: 'SI_NO', obligatorio: true}));
+    fields.forEach(field => {
       const row = document.createElement('div');
       row.className = 'purpose-row';
       const number = document.createElement('span');
@@ -403,18 +408,39 @@
       label.textContent = field.etiqueta;
       const choices = document.createElement('div');
       choices.className = 'purpose-choices';
-      ['SI', 'NO'].forEach(value => {
+      const type = (field.tipo || 'TEXTO').toUpperCase();
+      if (type === 'SI_NO') ['SI', 'NO'].forEach(value => {
         const option = document.createElement('label');
         const input = document.createElement('input');
         input.type = 'radio';
         input.name = `purpose-${field.codigo}`;
         input.value = value;
         input.dataset.formField = field.codigo;
-        input.required = true;
+        input.required = Boolean(field.obligatorio);
         input.checked = saved[field.codigo] === value;
         option.append(input, value === 'SI' ? 'Sí' : 'No');
         choices.append(option);
       });
+      if (type === 'TEXTO') {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'form-control';
+        input.dataset.formField = field.codigo;
+        input.required = Boolean(field.obligatorio);
+        input.value = saved[field.codigo] || '';
+        choices.append(input);
+      }
+      if (type === 'CASILLA') {
+        const option = document.createElement('label');
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.dataset.formField = field.codigo;
+        input.value = 'SI';
+        input.required = Boolean(field.obligatorio);
+        input.checked = saved[field.codigo] === true || saved[field.codigo] === 'SI';
+        option.append(input, 'Acepto');
+        choices.append(option);
+      }
       row.append(number, label, choices);
       container.append(row);
     });
@@ -448,8 +474,10 @@
         ? previewForm(formCode)
         : await api(`solicitudes/${encodeURIComponent(requestCode)}/formularios/${encodeURIComponent(formCode)}`);
       renderAuthorization(payload);
-      await loadFormPdf(formCode);
       $('authorization-dialog').showModal();
+      loadFormPdf(formCode).catch(error => {
+        $('authorization-pdf-placeholder').textContent = error.message;
+      });
     } catch (error) {
       setStatus('request-status', error.message, 'error');
     }
@@ -457,8 +485,10 @@
 
   const formAnswers = () => {
     const answers = {};
-    document.querySelectorAll('[data-form-field]:checked').forEach(control => {
-      answers[control.dataset.formField] = control.value;
+    document.querySelectorAll('[data-form-field]').forEach(control => {
+      if (control.type === 'radio' && control.checked) answers[control.dataset.formField] = control.value;
+      if (control.type === 'text') answers[control.dataset.formField] = control.value.trim();
+      if (control.type === 'checkbox') answers[control.dataset.formField] = control.checked;
     });
     return answers;
   };
@@ -568,4 +598,5 @@
 
   initialize();
 })();
+
 

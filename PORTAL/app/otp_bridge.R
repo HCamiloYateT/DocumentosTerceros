@@ -65,13 +65,26 @@
   if (!is.list(answers) || is.null(names(answers)) || any(!nzchar(names(answers)))) {
     .bridge_fail("FORM_INVALID")
   }
-  fields <- form$formulario$finalidades
+  fields <- form$formulario$campos
+  if (is.null(fields)) fields <- form$formulario$finalidades
   codes <- vapply(fields, `[[`, character(1), "codigo")
   if (length(setdiff(names(answers), codes))) .bridge_fail("FORM_INVALID")
   for (field in fields) {
     raw_value <- answers[[field$codigo]]
-    value <- if (is.null(raw_value)) "" else toupper(trimws(as.character(raw_value)))
-    if (length(value) != 1L || !value %in% c("SI", "NO")) .bridge_fail("FORM_INVALID")
+    type <- if (is.null(field$tipo)) "SI_NO" else toupper(field$tipo)
+    required <- if (is.null(field$obligatorio)) TRUE else isTRUE(field$obligatorio)
+    if (identical(type, "SI_NO")) {
+      value <- if (is.null(raw_value)) "" else toupper(trimws(as.character(raw_value)))
+      if (length(value) != 1L || !value %in% c("SI", "NO")) .bridge_fail("FORM_INVALID")
+    } else if (identical(type, "TEXTO")) {
+      value <- if (is.null(raw_value)) "" else trimws(as.character(raw_value))
+      if (length(value) != 1L || (required && !nzchar(value))) .bridge_fail("FORM_INVALID")
+    } else if (identical(type, "CASILLA")) {
+      value <- isTRUE(raw_value) || identical(toupper(as.character(raw_value)), "SI")
+      if (required && !value) .bridge_fail("FORM_INVALID")
+    } else {
+      .bridge_fail("FORM_INVALID")
+    }
   }
   invisible(TRUE)
 }
@@ -270,4 +283,5 @@ status <- tryCatch({
   1L
 })
 quit(save = "no", status = status, runLast = FALSE)
+
 

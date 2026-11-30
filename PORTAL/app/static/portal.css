@@ -167,8 +167,11 @@ p { margin: 0 0 16px; }
 .purpose-row p { margin: 0; color: #344054; font-size: 13px; }
 .purpose-choices { display: flex; gap: 10px; }
 .purpose-choices label, .acceptance-check { display: flex; align-items: flex-start; gap: 5px; }
-.purpose-choices input, .acceptance-check input {
+.purpose-choices input[type="radio"], .purpose-choices input[type="checkbox"], .acceptance-check input {
   width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--racafe-red);
+}
+.purpose-choices input[type="text"] {
+  width: min(260px, 100%); min-height: 38px; padding: 8px 10px; border: 1px solid #cbd1d8; border-radius: 8px;
 }
 
 .acceptance-check { padding-top: 18px; border-top: 1px solid var(--line); }
@@ -205,4 +208,5 @@ p { margin: 0 0 16px; }
   .dialog-actions .button { width: 100%; }
   .final-card .button { width: 100%; }
 }
+
 
