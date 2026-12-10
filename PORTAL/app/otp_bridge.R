@@ -8,7 +8,7 @@
   tryCatch(readRDS(path), error = function(e) .bridge_fail("DATA_UNAVAILABLE"))
 }
 
-.bridge_request <- function(code, data_path) {
+.bridge_request <- function(code, data_path, allow_completed = FALSE) {
   if (!grepl("^SOL-[0-9]{4}-[0-9]{6}$", code)) .bridge_fail("INVALID_INPUT")
   indices <- file.path(data_path, "indices")
   solicitudes <- .bridge_read(file.path(indices, "solicitudes.rds"))
@@ -20,6 +20,7 @@
   vence <- solicitud$VenceEn[[1L]]
   enviado <- solicitud$EnviadoEn[[1L]]
   estado <- as.character(solicitud$Estado[[1L]])
+  if (identical(estado, "RECIBIDA") && !isTRUE(allow_completed)) .bridge_fail("REQUEST_COMPLETED")
   if (is.na(enviado) || is.na(vence) || vence <= Sys.time() ||
       estado %in% c("VENCIDA", "CANCELADA", "RECHAZADA")) {
     .bridge_fail("REQUEST_NOT_AVAILABLE")
@@ -190,7 +191,7 @@
 .bridge_email_template <- function(title, html_header, html_body, html_footer, ...) html_body
 
 .bridge_finalize <- function(code, data_path) {
-  data <- .bridge_request(code, data_path)
+  data <- .bridge_request(code, data_path, allow_completed = TRUE)
   state <- as.character(data$solicitud$Estado[[1L]])
   if (identical(state, "RECIBIDA")) {
     return(list(message = "La solicitud ya había sido enviada para revisión."))

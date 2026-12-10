@@ -62,6 +62,18 @@ p { margin: 0 0 16px; }
 .status-message { min-height: 22px; margin-top: 14px; color: var(--muted); font-size: 13px; }
 .status-message[data-state="error"] { color: var(--danger); }
 .status-message[data-state="success"] { color: var(--success); }
+.portal-notification {
+  position: fixed; right: 24px; bottom: 24px; z-index: 1200; width: min(420px, calc(100% - 32px));
+  padding: 16px 48px 16px 18px; border: 1px solid #f4b4ae; border-radius: 10px; display: grid;
+  gap: 3px; background: #fff4f2; color: var(--danger); box-shadow: 0 18px 44px rgba(23, 32, 42, .2);
+}
+.portal-notification[data-state="success"] { border-color: #a9dac9; background: #eef9f5; color: var(--success); }
+.portal-notification strong { font-size: 14px; }
+.portal-notification span { font-size: 13px; line-height: 1.45; }
+.portal-notification button {
+  position: absolute; top: 8px; right: 10px; border: 0; background: transparent; color: currentColor;
+  font-size: 22px; line-height: 1;
+}
 
 .preview-notice {
   margin-bottom: 24px; padding: 14px 18px; border: 1px solid #f0c36b; border-radius: 10px;
@@ -160,12 +172,21 @@ p { margin: 0 0 16px; }
 .pdf-preview iframe { width: 100%; height: 620px; border: 0; background: #fff; }
 .pdf-placeholder { min-height: 620px; padding: 30px; display: grid; place-items: center; color: var(--muted); text-align: center; }
 .authorization-response { max-height: 680px; padding-right: 10px; overflow-y: auto; }
-.authorization-legal-copy { color: #344054; font-size: 13px; line-height: 1.55; }
-.authorization-legal-copy p { margin: 0 0 12px; }
+.authorization-legal-copy {
+  margin-bottom: 22px; padding: 18px 20px; border-left: 3px solid var(--racafe-red); border-radius: 0 10px 10px 0;
+  background: #fafafa; color: #344054; font-size: 13px; line-height: 1.65; text-align: justify;
+}
+.authorization-legal-copy h3 { margin: 0 0 12px; color: var(--ink); font-size: 17px; }
+.authorization-legal-copy p { margin: 0 0 14px; }
+.authorization-legal-copy p:last-child { margin-bottom: 0; }
 .authorization-legal-closing { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
-.authorization-summary { margin-bottom: 22px; padding: 16px; border-radius: 10px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; background: var(--soft); }
+.authorization-summary {
+  margin-bottom: 22px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 10px;
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; background: var(--soft);
+}
 .authorization-summary div { display: grid; gap: 3px; }
 .authorization-summary span { color: var(--muted); font-size: 12px; }
+.authorization-summary strong { font-size: 16px; }
 .authorization-options { margin: 0; padding: 0; border: 0; display: grid; gap: 10px; }
 .authorization-options legend { margin-bottom: 12px; font-weight: 700; }
 .authorization-bulk-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -213,6 +234,14 @@ p { margin: 0 0 16px; }
 .confirmation-content { padding: 28px; }
 .confirmation-content h2 { margin-bottom: 12px; }
 .confirmation-content > p:not(.eyebrow) { margin: 0; color: var(--muted); line-height: 1.55; }
+.completion-panel { max-width: 720px; margin: 90px auto; padding: 48px; text-align: center; }
+.completion-panel h1 { margin-right: auto; margin-left: auto; font-size: clamp(30px, 5vw, 46px); }
+.completion-panel > p:not(.eyebrow) { color: var(--muted); }
+.completion-mark {
+  width: 64px; height: 64px; margin: 0 auto 20px; border-radius: 50%; display: grid; place-items: center;
+  background: #eaf7f1; color: var(--success); font-size: 30px; font-weight: 800;
+}
+.completion-reference { margin: 24px auto; padding: 12px 16px; border-radius: 9px; background: var(--soft); }
 .portal-footer { padding: 22px clamp(20px, 5vw, 72px); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 20px; color: var(--muted); font-size: 12px; }
 .footer-brand { display: inline-flex; align-items: center; gap: 10px; }
 .footer-brand img { width: 34px; height: 34px; object-fit: contain; }

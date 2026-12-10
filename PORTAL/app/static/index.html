@@ -104,7 +104,9 @@
             <button type="button" class="file-clear" data-clear-file="DOC_RUT" hidden>Quitar</button>
           </div>
           <p class="document-result" data-document-status="DOC_RUT" aria-live="polite"></p>
-          <button class="button button-primary" type="button" data-upload="DOC_RUT" disabled>Adjuntar documento</button>
+          <button class="button button-primary" type="button" data-upload="DOC_RUT" disabled>
+            Verificar y adjuntar
+          </button>
         </article>
 
         <article class="card requirement-card" data-requirement="DOC_CERL">
@@ -124,7 +126,7 @@
           </div>
           <p class="document-result" data-document-status="DOC_CERL" aria-live="polite"></p>
           <button class="button button-primary" type="button" data-upload="DOC_CERL" disabled>
-            Adjuntar documento
+            Verificar y adjuntar
           </button>
         </article>
         </div>
@@ -147,7 +149,6 @@
             <p class="eyebrow">FIRMA DE LA SOLICITUD</p>
             <h2 id="signature-title">Firma del representante</h2>
           </div>
-          <p>Esta firma se aplicará a todos los formularios diligenciados en la solicitud.</p>
         </div>
 
         <div class="card shared-signature-card">
@@ -179,10 +180,19 @@
           <h2>Guardar solicitud</h2>
           <p>Revise que los documentos, formularios y la firma estén completos antes de guardar.</p>
         </div>
-        <button id="submit-request" class="button button-primary" type="button" disabled>
+        <button id="submit-request" class="button button-primary" type="button">
           Guardar
         </button>
       </section>
+    </section>
+
+    <section id="completion-panel" class="completion-panel card" hidden aria-labelledby="completion-title">
+      <div class="completion-mark" aria-hidden="true">✓</div>
+      <p class="eyebrow">PROCESO FINALIZADO</p>
+      <h1 id="completion-title">Gracias por completar la solicitud</h1>
+      <p>La documentación fue guardada y enviada correctamente a Racafé &amp; Cía. S.C.A.</p>
+      <p class="completion-reference">Solicitud <strong id="completion-code">—</strong></p>
+      <p>Este enlace ya no admite modificaciones.</p>
     </section>
   </main>
 
@@ -196,6 +206,11 @@
         <button id="close-authorization" class="dialog-close" type="button" aria-label="Cerrar">×</button>
       </div>
 
+      <div class="authorization-summary">
+        <div><span>Nombre o razón social</span><strong id="authorization-name">—</strong></div>
+        <div><span>Identificación</span><strong id="authorization-identification">—</strong></div>
+      </div>
+
       <div class="form-document-meta">
         <span id="authorization-document-code">FT-GN-05</span>
         <span id="authorization-version">Versión 7</span>
@@ -207,7 +222,7 @@
           Seleccione Sí o No para cada finalidad indicada en el formato oficial.
         </p>
         <div class="authorization-legal-copy">
-          <p><strong>AUTORIZACIÓN DE TRATAMIENTO DE DATOS PERSONALES PROVEEDORES – CLIENTES</strong></p>
+          <h3>Información sobre el tratamiento de datos</h3>
           <p>He sido informado que por RACAFÉ &amp; CÍA S.C.A identificada con NIT. 860.000.996-0 (en adelante la
             “Compañía”) actuará como el Responsable del Tratamiento de mis datos personales y ha puesto a mi
             disposición el correo electrónico atencionusuario@racafe.com, el teléfono (601) 6118700 y la dirección
@@ -218,10 +233,6 @@
             circulados, transmitidos, transferidos, actualizados, rectificados, y gestionados) para los siguientes
             fines:</p>
         </div>
-        <div class="authorization-summary">
-          <div><span>Nombre o razón social</span><strong id="authorization-name">—</strong></div>
-          <div><span>Identificación</span><strong id="authorization-identification">—</strong></div>
-        </div>
         <fieldset id="authorization-fields" class="authorization-options">
           <legend>Finalidades de la autorización</legend>
           <div class="authorization-bulk-actions">
@@ -230,6 +241,7 @@
           </div>
         </fieldset>
         <div class="authorization-legal-copy authorization-legal-closing">
+          <h3>Declaraciones y autorización</h3>
           <p>Así mismo, autorizo de manera previa, expresa e informada a RACAFÉ &amp; CÍA S.C.A, o a las empresas de
             cobranza contratadas por ésta para que realicen gestiones de cobro por medio de llamadas telefónicas,
             mensajes de texto, correos electrónicos, correspondencia y visitas personalizadas en cumplimiento de
@@ -266,6 +278,12 @@
       </div>
     </div>
   </dialog>
+
+  <div id="portal-notification" class="portal-notification" role="alert" aria-live="assertive" hidden>
+    <strong id="portal-notification-title"></strong>
+    <span id="portal-notification-message"></span>
+    <button id="close-notification" type="button" aria-label="Cerrar notificación">×</button>
+  </div>
 
   <footer class="portal-footer">
     <span class="footer-brand"><img src="./static/sello-racafe.png" alt="">Racafé &amp; Cía. S.C.A.</span>

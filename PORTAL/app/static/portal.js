@@ -16,6 +16,14 @@
   let signatureContext = null;
   let activeSignatureStroke = null;
   let activePdfUrl = '';
+  let notificationTimer = null;
+
+  class ApiError extends Error {
+    constructor(message, status) {
+      super(message);
+      this.status = status;
+    }
+  }
 
   const setStatus = (id, message, state = '') => {
     const element = $(id);
@@ -24,13 +32,35 @@
     else delete element.dataset.state;
   };
 
+  const notify = (title, message, state = 'error') => {
+    const notification = $('portal-notification');
+    clearTimeout(notificationTimer);
+    $('portal-notification-title').textContent = title;
+    $('portal-notification-message').textContent = message;
+    notification.dataset.state = state;
+    notification.hidden = false;
+    notificationTimer = window.setTimeout(() => {
+      notification.hidden = true;
+    }, 7000);
+  };
+
+  const showCompletion = () => {
+    sessionToken = '';
+    sessionStorage.removeItem(`documentos:${requestCode}`);
+    localStorage.setItem(`documentos:finalizada:${requestCode}`, '1');
+    $('access-panel').hidden = true;
+    $('request-panel').hidden = true;
+    $('completion-code').textContent = requestCode;
+    $('completion-panel').hidden = false;
+  };
+
   const api = async (path, options = {}) => {
     const headers = new Headers(options.headers || {});
     if (sessionToken) headers.set('Authorization', `Bearer ${sessionToken}`);
     if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
     const response = await fetch(`./api/${path}`, {...options, headers, credentials: 'same-origin'});
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || 'No fue posible completar la operación.');
+    if (!response.ok) throw new ApiError(data.detail || 'No fue posible completar la operación.', response.status);
     return data;
   };
 
@@ -63,6 +93,10 @@
       setStatus('access-status', result.message || 'Código enviado al correo registrado.', 'success');
       startResendTimer(result.retry_after_seconds || 60);
     } catch (error) {
+      if (error.status === 410) {
+        showCompletion();
+        return;
+      }
       setStatus('access-status', error.message, 'error');
     } finally {
       $('request-otp').disabled = false;
@@ -85,6 +119,10 @@
       sessionStorage.setItem(`documentos:${requestCode}`, sessionToken);
       await loadRequest();
     } catch (error) {
+      if (error.status === 410) {
+        showCompletion();
+        return;
+      }
       setStatus('access-status', error.message, 'error');
     }
   };
@@ -179,7 +217,7 @@
     $('progress-label').textContent = `${complete} de ${total} completos`;
     $('progress-bar').value = percentage;
     $('progress-bar').textContent = `${percentage}%`;
-    $('submit-request').disabled = !total || complete !== total;
+    $('submit-request').disabled = !total;
     $('access-panel').hidden = true;
     $('request-panel').hidden = false;
     window.requestAnimationFrame(resizeSignatureCanvas);
@@ -190,6 +228,10 @@
       const data = await api(`solicitudes/${encodeURIComponent(requestCode)}`);
       renderRequest(data);
     } catch (error) {
+      if (error.status === 410) {
+        showCompletion();
+        return;
+      }
       sessionToken = '';
       sessionStorage.removeItem(`documentos:${requestCode}`);
       $('access-panel').hidden = false;
@@ -209,24 +251,28 @@
       input.value = '';
       label.textContent = 'Ningún archivo seleccionado';
       clear.hidden = true;
+      setDocumentStatus(code, '');
       return;
     }
     if (file.type !== 'application/pdf' || !file.name.toLowerCase().endsWith('.pdf')) {
       input.value = '';
       label.textContent = 'Seleccione un archivo PDF válido.';
       clear.hidden = true;
+      setDocumentStatus(code, 'El archivo seleccionado no es un PDF válido.', 'error');
       return;
     }
     if (file.size > MAX_FILE_SIZE) {
       input.value = '';
       label.textContent = 'El archivo supera el límite de 15 MB.';
       clear.hidden = true;
+      setDocumentStatus(code, 'El archivo supera el límite permitido.', 'error');
       return;
     }
     selectedFiles.set(code, file);
     label.textContent = file.name;
     clear.hidden = false;
     button.disabled = false;
+    setDocumentStatus(code, 'Pendiente de verificación.');
   };
 
   const selectFile = event => {
@@ -525,12 +571,13 @@
   };
 
   const requestSaveConfirmation = () => {
-    if (!signatureStrokes.length) {
-      setStatus('request-status', 'Registre la firma antes de guardar la solicitud.', 'error');
-      return;
-    }
-    if (!$('signature-acceptance').checked) {
-      setStatus('request-status', 'Confirme la declaración antes de guardar la solicitud.', 'error');
+    const missing = requestData
+      ? requestData.requisitos.filter(item => item.estado !== 'COMPLETADO').map(item => item.nombre)
+      : [];
+    if (!signatureStrokes.length) missing.push('firma del representante');
+    if (!$('signature-acceptance').checked) missing.push('declaración de veracidad');
+    if (missing.length) {
+      notify('Solicitud incompleta', `Complete antes de guardar: ${missing.join(', ')}.`);
       return;
     }
     $('save-confirmation-dialog').showModal();
@@ -559,11 +606,11 @@
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({firma: signatureStrokes, aceptacion: $('signature-acceptance').checked})
       });
-      setStatus('request-status', 'Solicitud guardada y expediente enviado correctamente.', 'success');
-      await loadRequest();
+      showCompletion();
     } catch (error) {
       $('submit-request').disabled = false;
       setStatus('request-status', error.message, 'error');
+      notify('No fue posible guardar', error.message);
     }
   };
 
@@ -594,6 +641,10 @@
     $('reject-all-purposes').addEventListener('click', () => setAllPurposes(false));
     $('cancel-save').addEventListener('click', () => $('save-confirmation-dialog').close());
     $('confirm-save').addEventListener('click', submitRequest);
+    $('close-notification').addEventListener('click', () => {
+      clearTimeout(notificationTimer);
+      $('portal-notification').hidden = true;
+    });
     $('close-authorization').addEventListener('click', () => $('authorization-dialog').close());
     $('cancel-authorization').addEventListener('click', () => $('authorization-dialog').close());
     $('open-form-pdf').addEventListener('click', () => {
@@ -604,11 +655,9 @@
       const pendientes = [...document.querySelectorAll('[data-required-yes="true"]')]
         .filter(control => !control.checked);
       if (pendientes.length) {
-        setStatus(
-          'authorization-status',
-          'Los ítems marcados como indispensables deben permanecer en Sí.',
-          'error'
-        );
+        const message = 'Los ítems marcados como indispensables deben permanecer en Sí.';
+        setStatus('authorization-status', message, 'error');
+        notify('Formulario incompleto', message);
         pendientes[0].focus();
         return;
       }
@@ -666,6 +715,10 @@
       return;
     }
     $('request-reference').textContent = `Solicitud ${requestCode}`;
+    if (localStorage.getItem(`documentos:finalizada:${requestCode}`) === '1') {
+      showCompletion();
+      return;
+    }
     if (sessionToken) loadRequest();
   };
 
