@@ -240,7 +240,7 @@ def _signature_commands(strokes: list[list[dict[str, float]]]) -> bytes:
                 raise HTTPException(status_code=400, detail="La firma no es válida.") from error
             if not 0 <= x <= 1 or not 0 <= y <= 1:
                 raise HTTPException(status_code=400, detail="La firma no es válida.")
-            points.append((72 + x * 250, 58 + (1 - y) * 80))
+            points.append((330 + x * 215, 493 + (1 - y) * 39))
         if len(points) == 1:
             points.append((points[0][0] + 0.1, points[0][1] + 0.1))
         commands.append(f"{points[0][0]:.2f} {points[0][1]:.2f} m")

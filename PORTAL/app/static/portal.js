@@ -251,6 +251,7 @@
       return;
     }
     button.disabled = true;
+    setStatus('request-status', '');
     setDocumentStatus(code, `Verificando ${file.name}…`);
     const body = new FormData();
     body.append('archivo', file, file.name);
