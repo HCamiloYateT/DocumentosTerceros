@@ -66,7 +66,8 @@
     .bridge_fail("FORM_INVALID")
   }
   fields <- form$formulario$campos
-  if (is.null(fields)) fields <- form$formulario$finalidades
+  if (is.null(fields) || !length(fields)) fields <- form$formulario$finalidades
+  required_yes <- c("FINALIDAD_01", "FINALIDAD_02")
   codes <- vapply(fields, `[[`, character(1), "codigo")
   if (length(setdiff(names(answers), codes))) .bridge_fail("FORM_INVALID")
   for (field in fields) {
@@ -97,6 +98,7 @@
     }
     if (length(allowed) && nzchar(value) && !toupper(value) %in% allowed) .bridge_fail("FORM_INVALID")
     if (nzchar(required_value) && !identical(toupper(value), required_value)) .bridge_fail("FORM_INVALID")
+    if (field$codigo %in% required_yes && !identical(toupper(value), "SI")) .bridge_fail("FORM_INVALID")
   }
   invisible(TRUE)
 }
