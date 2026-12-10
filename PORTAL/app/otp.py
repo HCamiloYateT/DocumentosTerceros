@@ -321,6 +321,11 @@ def _package_request(code: str) -> Path:
 def _bridge_http(error: BridgeError) -> HTTPException:
     if error.code == "REQUEST_NOT_AVAILABLE":
         return HTTPException(status_code=404, detail="La solicitud no está disponible.")
+    if error.code == "REQUEST_COMPLETED":
+        return HTTPException(
+            status_code=410,
+            detail="Esta solicitud ya fue finalizada. Gracias por completar el proceso.",
+        )
     if error.code == "EMAIL_FAILED":
         return HTTPException(status_code=503, detail="No fue posible enviar el código de verificación.")
     if error.code == "FORM_NOT_AVAILABLE":
@@ -369,6 +374,18 @@ def _clean_sessions(code: str, now: int) -> None:
             path.unlink(missing_ok=True)
 
 
+def _invalidate_access(code: str) -> None:
+    directory = _access_dir(code) / "sesiones"
+    if directory.is_dir():
+        for path in directory.glob("*.json"):
+            path.unlink(missing_ok=True)
+    otp_path, state = _otp_state(code)
+    state.pop("codigo_hash", None)
+    state.pop("sal", None)
+    state["finalizado_en"] = int(time.time())
+    _atomic_json(otp_path, state)
+
+
 def _new_session(code: str, now: int) -> str:
     token = secrets.token_urlsafe(32)
     _clean_sessions(code, now)
@@ -380,6 +397,12 @@ def _new_session(code: str, now: int) -> str:
 
 
 def _require_session(authorization: str | None, code: str) -> None:
+    access_state = _read_json(_access_dir(code) / "otp.json")
+    if access_state.get("finalizado_en"):
+        raise HTTPException(
+            status_code=410,
+            detail="Esta solicitud ya fue finalizada. Gracias por completar el proceso.",
+        )
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="La sesión no es válida.")
     token = authorization[7:].strip()
@@ -620,6 +643,8 @@ def finalize_request(
         if error.code == "EMAIL_FAILED":
             raise HTTPException(status_code=503, detail="No fue posible enviar el expediente por correo.") from error
         raise _bridge_http(error) from error
+    with LOCK:
+        _invalidate_access(code)
     _audit(code, "SOLICITUD_FINALIZADA")
     return payload or {"message": "Documentación enviada correctamente para revisión."}
 
