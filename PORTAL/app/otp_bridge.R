@@ -187,6 +187,114 @@
   list(message = "Formulario guardado correctamente.")
 }
 
+.bridge_email_template <- function(title, html_header, html_body, html_footer, ...) html_body
+
+.bridge_finalize <- function(code, data_path) {
+  data <- .bridge_request(code, data_path)
+  state <- as.character(data$solicitud$Estado[[1L]])
+  if (identical(state, "RECIBIDA")) {
+    return(list(message = "La solicitud ya había sido enviada para revisión."))
+  }
+  required <- as.logical(data$requisitos$Obligatorio)
+  if (any(required & data$requisitos$Estado != "COMPLETADO")) .bridge_fail("REQUEST_INCOMPLETE")
+
+  attachments <- character()
+  names_out <- character()
+  for (i in seq_len(nrow(data$requisitos))) {
+    relative <- as.character(data$requisitos$RutaRelativa[[i]])
+    requirement <- as.character(data$requisitos$CodigoRequisito[[i]])
+    type <- as.character(data$requisitos$TipoRequisito[[i]])
+    if (is.na(relative) || !nzchar(relative)) .bridge_fail("REQUEST_INCOMPLETE")
+    path <- file.path(data_path, relative)
+    files <- if (identical(type, "DOCUMENTO")) {
+      c(file.path(path, "documento.pdf"), file.path(path, "resumen.xlsx"))
+    } else {
+      file.path(dirname(path), "formulario_firmado.pdf")
+    }
+    if (any(!file.exists(files))) .bridge_fail("REQUEST_INCOMPLETE")
+    attachments <- c(attachments, files)
+    names_out <- c(names_out, paste(code, requirement, basename(files), sep = "_"))
+  }
+
+  config <- tryCatch(racafeMail::racafeMailConfig(), error = function(e) NULL)
+  if (is.null(config)) .bridge_fail("EMAIL_FAILED")
+  recipient <- trimws(Sys.getenv("DOCUMENTOS_REVIEW_EMAIL", ""))
+  if (!nzchar(recipient)) {
+    recipient <- if (length(config$remitente)) trimws(as.character(config$remitente[[1L]])) else ""
+  }
+  if (!length(recipient) || !grepl("^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$", recipient)) {
+    .bridge_fail("EMAIL_FAILED")
+  }
+  name <- trimws(as.character(data$tercero$NombreRazonSocial[[1L]]))
+  if (!nzchar(name)) name <- "tercero"
+
+  sent <- tryCatch({
+    content <- racafeMail::racafeMailRender(
+      "personalizado",
+      list(
+        asunto = paste("Documentación de terceros", code, sep = " | "),
+        preencabezado = "Expediente documental recibido",
+        categoria = "Documentos de terceros",
+        bloques = list(
+          list(tipo = "saludo", nombre = name),
+          list(tipo = "parrafo", texto = paste(
+            "Se completó la solicitud documental", code,
+            paste(
+              "para revisión. Se adjuntan los documentos originales, las extracciones estructuradas",
+              "y los formularios firmados."
+            )
+          )),
+          list(tipo = "destacado", texto = paste("Solicitud:", code))
+        )
+      ),
+      config = config
+    )
+    email <- blastula::compose_email(
+      body = htmltools::HTML(content$html), template = .bridge_email_template
+    )
+    for (i in seq_along(attachments)) {
+      email <- blastula::add_attachment(email, attachments[[i]], filename = names_out[[i]])
+    }
+    blastula::smtp_send(
+      email = email, from = config$remitente, to = recipient, subject = content$asunto,
+      credentials = blastula::creds_file(file = config$credenciales), verbose = FALSE
+    )
+    TRUE
+  }, error = function(e) FALSE)
+  if (!sent) .bridge_fail("EMAIL_FAILED")
+
+  lock <- file.path(data_path, "bloqueos", "persistencia.lock")
+  started <- Sys.time()
+  repeat {
+    if (dir.create(lock, showWarnings = FALSE, recursive = FALSE)) break
+    if (as.numeric(difftime(Sys.time(), started, units = "secs")) >= 10) .bridge_fail("DATA_UNAVAILABLE")
+    Sys.sleep(0.1)
+  }
+  on.exit(if (dir.exists(lock)) unlink(lock, recursive = TRUE, force = TRUE), add = TRUE)
+
+  now <- as.POSIXct(Sys.time(), tz = "UTC")
+  requests_path <- file.path(data_path, "indices", "solicitudes.rds")
+  requests <- .bridge_read(requests_path)
+  index <- which(requests$CodigoSolicitud == code)
+  if (length(index) != 1L) .bridge_fail("REQUEST_NOT_AVAILABLE")
+  requests$Estado[index] <- "RECIBIDA"
+  requests$UltimaActividadEn[index] <- now
+  .bridge_write_rds(requests, requests_path)
+  request_dir <- file.path(data_path, "solicitudes", code)
+  .bridge_write_rds(requests[index, , drop = FALSE], file.path(request_dir, "solicitud.rds"))
+
+  events_path <- file.path(request_dir, "comunicaciones", "eventos.rds")
+  events <- if (file.exists(events_path)) .bridge_read(events_path) else data.frame()
+  event <- data.frame(
+    CodigoSolicitud = code, Canal = "CORREO", Destinatario = tolower(recipient),
+    Asunto = paste("Documentación de terceros", code, sep = " | "), Estado = "RECIBIDA",
+    Detalle = "Expediente documental enviado con sus anexos.", RegistradoEn = now,
+    RegistradoPor = "TERCERO", stringsAsFactors = FALSE
+  )
+  .bridge_write_rds(rbind(events, event), events_path)
+  list(message = "Documentación enviada correctamente para revisión.", destinatario = recipient)
+}
+
 .bridge_main <- function() {
   connection <- file("stdin", open = "r", encoding = "UTF-8")
   on.exit(close(connection), add = TRUE)
@@ -277,6 +385,18 @@
   if (identical(operation, "form_save")) {
     if (length(fields) != 4L) .bridge_fail("INVALID_INPUT")
     payload <- .bridge_save_form(trimws(fields[[2L]]), trimws(fields[[3L]]), fields[[4L]], data_path)
+    cat(
+      "JSON\n",
+      jsonlite::toJSON(payload, auto_unbox = TRUE, null = "null", na = "null"),
+      "\n",
+      sep = ""
+    )
+    return(invisible(NULL))
+  }
+
+  if (identical(operation, "finalize")) {
+    if (length(fields) != 2L) .bridge_fail("INVALID_INPUT")
+    payload <- .bridge_finalize(trimws(fields[[2L]]), data_path)
     cat(
       "JSON\n",
       jsonlite::toJSON(payload, auto_unbox = TRUE, null = "null", na = "null"),
