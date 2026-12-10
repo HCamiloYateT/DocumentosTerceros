@@ -364,6 +364,15 @@
     'Grabar llamadas de la relación comercial para control de calidad, análisis y mejora de procesos.'
   ];
 
+  const fixedAuthorizationFields = previewPurposes.map((etiqueta, index) => ({
+    orden: index + 1,
+    codigo: `FINALIDAD_${String(index + 1).padStart(2, '0')}`,
+    etiqueta,
+    tipo: 'SI_NO',
+    obligatorio: true,
+    valor_requerido: index < 2 ? 'SI' : ''
+  }));
+
   const previewForm = code => ({
     formulario: {
       codigo: code,
@@ -371,10 +380,7 @@
       nombre: 'Autorización tratamiento de datos personales proveedores – clientes',
       descripcion: 'Seleccione SI o NO para cada finalidad indicada en el formato oficial.',
       version: 7,
-      campos: previewPurposes.map((label, index) => ({
-        orden: index + 1, codigo: `FINALIDAD_${String(index + 1).padStart(2, '0')}`,
-        etiqueta: label, tipo: 'SI_NO', obligatorio: true
-      })),
+      campos: fixedAuthorizationFields,
       finalidades: previewPurposes.map((label, index) => ({
         numero: index + 1, codigo: `FINALIDAD_${String(index + 1).padStart(2, '0')}`, etiqueta: label
       }))
@@ -388,83 +394,57 @@
     activeFormCode = form.codigo;
     $('authorization-title').textContent = form.nombre;
     $('authorization-description').textContent =
-      form.descripcion || 'Seleccione SI o NO para cada finalidad indicada en el formato oficial.';
+      'Seleccione Sí o No para cada finalidad. Los ítems indispensables deben permanecer en Sí.';
     $('authorization-document-code').textContent = form.codigo_documento;
     $('authorization-version').textContent = `Versión ${form.version}`;
     $('authorization-name').textContent = requestData.tercero.nombre_razon_social;
     $('authorization-identification').textContent =
       `${requestData.tercero.tipo_identificacion} ${requestData.tercero.numero_identificacion}`;
+    $('open-form-pdf').disabled = true;
+    setStatus('authorization-status', '');
 
     const container = $('authorization-fields');
     container.querySelectorAll('.purpose-row').forEach(element => element.remove());
-    const fields = form.campos || form.finalidades.map(field => ({...field, tipo: 'SI_NO', obligatorio: true}));
-    fields.forEach(field => {
+    fixedAuthorizationFields.forEach(field => {
       const row = document.createElement('div');
       row.className = 'purpose-row';
+
       const number = document.createElement('span');
       number.className = 'purpose-number';
-      number.textContent = String(field.orden || field.numero).padStart(2, '0');
+      number.textContent = String(field.orden).padStart(2, '0');
+
+      const copy = document.createElement('div');
+      copy.className = 'purpose-copy';
       const label = document.createElement('p');
-      const requiredValue = String(field.valor_requerido || '').trim();
-      label.textContent = `${field.etiqueta}${requiredValue ? ` (Debe ser: ${requiredValue})` :
-        field.obligatorio ? ' *' : ''}`;
-      const choices = document.createElement('div');
-      choices.className = 'purpose-choices';
-      const type = (field.tipo || 'TEXTO').toUpperCase();
-      const initialValue = saved[field.codigo] ?? field.valor_predeterminado ?? '';
-      const allowedValues = String(field.valores_permitidos || '').split('|')
-        .map(value => value.trim()).filter(Boolean);
-      if (type === 'SI_NO') ['SI', 'NO'].forEach(value => {
-        const option = document.createElement('label');
-        const input = document.createElement('input');
-        input.type = 'radio';
-        input.name = `purpose-${field.codigo}`;
-        input.value = value;
-        input.dataset.formField = field.codigo;
-        input.required = Boolean(field.obligatorio || requiredValue);
-        input.checked = String(initialValue).toUpperCase() === value;
-        option.append(input, value === 'SI' ? 'Sí' : 'No');
-        choices.append(option);
-      });
-      if (type === 'TEXTO' && allowedValues.length) {
-        const select = document.createElement('select');
-        select.className = 'form-control';
-        select.dataset.formField = field.codigo;
-        select.required = Boolean(field.obligatorio || requiredValue);
-        const emptyOption = document.createElement('option');
-        emptyOption.value = '';
-        emptyOption.textContent = 'Seleccione una opción';
-        select.append(emptyOption);
-        allowedValues.forEach(value => {
-          const option = document.createElement('option');
-          option.value = value;
-          option.textContent = value;
-          option.selected = String(initialValue) === value;
-          select.append(option);
-        });
-        choices.append(select);
+      label.textContent = field.etiqueta;
+      copy.append(label);
+      if (field.valor_requerido === 'SI') {
+        const required = document.createElement('small');
+        required.className = 'purpose-required';
+        required.textContent = 'Requerido en Sí';
+        copy.append(required);
       }
-      if (type === 'TEXTO' && !allowedValues.length) {
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'form-control';
-        input.dataset.formField = field.codigo;
-        input.required = Boolean(field.obligatorio || requiredValue);
-        input.value = initialValue;
-        choices.append(input);
-      }
-      if (type === 'CASILLA') {
-        const option = document.createElement('label');
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.dataset.formField = field.codigo;
-        input.value = 'SI';
-        input.required = Boolean(field.obligatorio || requiredValue === 'SI');
-        input.checked = initialValue === true || String(initialValue).toUpperCase() === 'SI';
-        option.append(input, 'Acepto');
-        choices.append(option);
-      }
-      row.append(number, label, choices);
+
+      const switchLabel = document.createElement('label');
+      switchLabel.className = 'purpose-switch';
+      const noLabel = document.createElement('span');
+      noLabel.textContent = 'No';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.dataset.formField = field.codigo;
+      input.dataset.answerSwitch = 'true';
+      input.dataset.requiredYes = field.valor_requerido === 'SI' ? 'true' : 'false';
+      input.required = field.valor_requerido === 'SI';
+      input.checked = String(saved[field.codigo] || '').toUpperCase() === 'SI';
+      input.setAttribute('aria-label', field.etiqueta);
+      const control = document.createElement('span');
+      control.className = 'purpose-switch-control';
+      control.setAttribute('aria-hidden', 'true');
+      const yesLabel = document.createElement('span');
+      yesLabel.textContent = 'Sí';
+      switchLabel.append(noLabel, input, control, yesLabel);
+
+      row.append(number, copy, switchLabel);
       container.append(row);
     });
   };
@@ -474,10 +454,6 @@
       URL.revokeObjectURL(activePdfUrl);
       activePdfUrl = '';
     }
-    const frame = $('authorization-pdf');
-    const placeholder = $('authorization-pdf-placeholder');
-    frame.hidden = true;
-    placeholder.hidden = false;
     if (previewMode) return;
     const headers = new Headers({Authorization: `Bearer ${sessionToken}`});
     const response = await fetch(
@@ -486,9 +462,7 @@
     );
     if (!response.ok) throw new Error('No fue posible cargar el PDF oficial.');
     activePdfUrl = URL.createObjectURL(await response.blob());
-    frame.src = activePdfUrl;
-    frame.hidden = false;
-    placeholder.hidden = true;
+    $('open-form-pdf').disabled = false;
   };
 
   const openAuthorization = async formCode => {
@@ -499,7 +473,7 @@
       renderAuthorization(payload);
       $('authorization-dialog').showModal();
       loadFormPdf(formCode).catch(error => {
-        $('authorization-pdf-placeholder').textContent = error.message;
+        setStatus('authorization-status', error.message, 'error');
       });
     } catch (error) {
       setStatus('request-status', error.message, 'error');
@@ -513,7 +487,11 @@
       if (control.type === 'text' || control.tagName === 'SELECT') {
         answers[control.dataset.formField] = control.value.trim();
       }
-      if (control.type === 'checkbox') answers[control.dataset.formField] = control.checked;
+      if (control.dataset.answerSwitch === 'true') {
+        answers[control.dataset.formField] = control.checked ? 'SI' : 'NO';
+      } else if (control.type === 'checkbox') {
+        answers[control.dataset.formField] = control.checked;
+      }
     });
     return answers;
   };
@@ -565,6 +543,18 @@
     });
     $('authorization-form').addEventListener('submit', async event => {
       event.preventDefault();
+      const pendientes = [...document.querySelectorAll('[data-required-yes="true"]')]
+        .filter(control => !control.checked);
+      if (pendientes.length) {
+        setStatus(
+          'authorization-status',
+          'Los ítems marcados como indispensables deben permanecer en Sí.',
+          'error'
+        );
+        pendientes[0].focus();
+        return;
+      }
+      setStatus('authorization-status', '');
       if (!$('authorization-form').reportValidity()) return;
       if (previewMode) {
         $('authorization-dialog').close();
