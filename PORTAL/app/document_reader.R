@@ -219,6 +219,19 @@ resultado <- tryCatch(
   }
 )
 
-GuardarDocumentoSolicitud(codigo_solicitud, codigo_requisito, pdf_path, resultado, "TERCERO")
+ruta_version <- GuardarDocumentoSolicitud(
+  codigo_solicitud, codigo_requisito, pdf_path, resultado, "TERCERO"
+)
+metadata_path <- file.path(ruta_version, "extraccion.json")
+metadata_tmp <- tempfile(pattern = ".extraccion-", tmpdir = ruta_version, fileext = ".tmp")
+writeLines(
+  jsonlite::toJSON(
+    list(administradores = nrow(resultado), extraido_en = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")),
+    auto_unbox = TRUE
+  ),
+  metadata_tmp,
+  useBytes = TRUE
+)
+if (!file.rename(metadata_tmp, metadata_path)) stop("No fue posible guardar el resultado de extracción.")
 cat("JSON\n", jsonlite::toJSON(list(message = "Documento leído y almacenado correctamente.",
                                      administradores = nrow(resultado)), auto_unbox = TRUE), "\n", sep = "")

@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import threading
 import time
+import zipfile
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
@@ -282,6 +283,39 @@ def _sign_forms(code: str, strokes: list[list[dict[str, float]]]) -> None:
             temporary.unlink(missing_ok=True)
     signature_path = request_dir.parent / "firmas" / "firma.json"
     _atomic_json(signature_path, {"trazos": strokes, "registrada_en": int(time.time())})
+
+
+def _package_request(code: str) -> Path:
+    request_dir = (DATA_PATH / "solicitudes" / code).resolve()
+    files: list[tuple[Path, str]] = []
+    documents_dir = request_dir / "documentos"
+    if documents_dir.is_dir():
+        for requirement in sorted(documents_dir.glob("DOC_*")):
+            versions = sorted(path for path in requirement.glob("v[0-9][0-9][0-9]") if path.is_dir())
+            if not versions:
+                continue
+            for name in ("documento.pdf", "resumen.xlsx"):
+                path = versions[-1] / name
+                if path.is_file():
+                    files.append((path, f"{requirement.name}/{name}"))
+    forms_dir = request_dir / "formularios"
+    if forms_dir.is_dir():
+        for form in sorted(forms_dir.glob("FORM_*/formulario_firmado.pdf")):
+            files.append((form, f"{form.parent.name}/formulario_firmado.pdf"))
+    if not files:
+        raise HTTPException(status_code=400, detail="No hay archivos disponibles para guardar.")
+    output_dir = request_dir / "entregas"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output = output_dir / f"expediente_{code}.zip"
+    temporary = output.with_name(f".{output.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            for path, archive_name in files:
+                bundle.write(path, archive_name)
+        os.replace(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return output
 
 
 def _bridge_http(error: BridgeError) -> HTTPException:
@@ -577,6 +611,7 @@ def finalize_request(
     if not data.aceptacion:
         raise HTTPException(status_code=400, detail="Confirme la declaración antes de enviar la solicitud.")
     _sign_forms(code, data.firma)
+    _package_request(code)
     try:
         payload = _run_bridge("finalize", code)
     except BridgeError as error:

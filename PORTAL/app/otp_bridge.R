@@ -216,15 +216,14 @@
     names_out <- c(names_out, paste(code, requirement, basename(files), sep = "_"))
   }
 
+  package <- file.path(data_path, "solicitudes", code, "entregas", paste0("expediente_", code, ".zip"))
+  if (!file.exists(package)) .bridge_fail("REQUEST_INCOMPLETE")
+  attachments <- package
+  names_out <- basename(package)
+
   config <- tryCatch(racafeMail::racafeMailConfig(), error = function(e) NULL)
   if (is.null(config)) .bridge_fail("EMAIL_FAILED")
-  recipient <- trimws(Sys.getenv("DOCUMENTOS_REVIEW_EMAIL", ""))
-  if (!nzchar(recipient)) {
-    recipient <- if (length(config$remitente)) trimws(as.character(config$remitente[[1L]])) else ""
-  }
-  if (!length(recipient) || !grepl("^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$", recipient)) {
-    .bridge_fail("EMAIL_FAILED")
-  }
+  recipient <- "hcyate@racafe.com"
   name <- trimws(as.character(data$tercero$NombreRazonSocial[[1L]]))
   if (!nzchar(name)) name <- "tercero"
 
@@ -240,8 +239,8 @@
           list(tipo = "parrafo", texto = paste(
             "Se completó la solicitud documental", code,
             paste(
-              "para revisión. Se adjuntan los documentos originales, las extracciones estructuradas",
-              "y los formularios firmados."
+              "para revisión. Se adjunta un expediente comprimido con los documentos originales,",
+              "las extracciones estructuradas y los formularios firmados."
             )
           )),
           list(tipo = "destacado", texto = paste("Solicitud:", code))
@@ -340,11 +339,24 @@
     code <- trimws(fields[[2L]])
     data <- .bridge_request(code, data_path)
     req <- lapply(seq_len(nrow(data$requisitos)), function(i) {
+      relative <- as.character(data$requisitos$RutaRelativa[[i]])
+      metadata_path <- file.path(data_path, relative, "extraccion.json")
+      administrators <- if (identical(as.character(data$requisitos$TipoRequisito[[i]]), "DOCUMENTO") &&
+                            !is.na(relative) && nzchar(relative) && file.exists(metadata_path)) {
+        metadata <- tryCatch(
+          jsonlite::fromJSON(metadata_path, simplifyVector = TRUE),
+          error = function(e) NULL
+        )
+        if (is.null(metadata)) NA_integer_ else as.integer(metadata$administradores)
+      } else {
+        NA_integer_
+      }
       list(
         codigo = as.character(data$requisitos$CodigoRequisito[[i]]),
         tipo = as.character(data$requisitos$TipoRequisito[[i]]),
         nombre = as.character(data$requisitos$NombreRequisito[[i]]),
-        estado = as.character(data$requisitos$Estado[[i]])
+        estado = as.character(data$requisitos$Estado[[i]]),
+        administradores = administrators
       )
     })
     payload <- list(
