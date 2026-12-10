@@ -9,12 +9,16 @@ import secrets
 import subprocess
 import threading
 import time
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ArrayObject, DecodedStreamObject, NameObject
 
 from .pdf_forms import fill_pdf, resolve_template
 
@@ -23,6 +27,7 @@ REQUEST_PATTERN = re.compile(r"^SOL-[0-9]{4}-[0-9]{6}$")
 DATA_PATH = Path(os.environ.get("DOCUMENTOS_DATA_PATH", Path(__file__).parents[2] / "APP" / "data")).resolve()
 RSCRIPT = os.environ.get("DOCUMENTOS_RSCRIPT", "Rscript")
 BRIDGE_PATH = Path(__file__).with_name("otp_bridge.R")
+DOCUMENT_READER_PATH = Path(__file__).with_name("document_reader.R")
 OTP_TTL_SECONDS = 5 * 60
 OTP_RESEND_SECONDS = 60
 OTP_MAX_ATTEMPTS = 5
@@ -45,6 +50,11 @@ class OtpVerification(BaseModel):
 
 class FormSubmission(BaseModel):
     respuestas: dict[str, Any]
+
+
+class FinalSubmission(BaseModel):
+    firma: list[list[dict[str, float]]]
+    aceptacion: bool
 
 
 class BridgeError(RuntimeError):
@@ -151,6 +161,127 @@ def _run_bridge(operation: str, *fields: str) -> dict[str, Any] | None:
         if isinstance(payload, dict):
             return payload
     raise BridgeError("BRIDGE_ERROR")
+
+
+def _run_document_reader(code: str, requirement: str, path: Path) -> dict[str, Any]:
+    try:
+        result = subprocess.run(
+            [RSCRIPT, str(DOCUMENT_READER_PATH), code, requirement, str(path)],
+            text=True, capture_output=True, timeout=90, check=False, env=os.environ.copy(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise HTTPException(status_code=503, detail="No fue posible leer el documento.") from error
+    lines = result.stdout.splitlines()
+    if result.returncode != 0:
+        detail = lines[2] if len(lines) >= 3 and lines[0] == "ERROR" else "No fue posible leer el documento."
+        raise HTTPException(status_code=422, detail=detail)
+    if len(lines) < 2 or lines[0] != "JSON":
+        raise HTTPException(status_code=503, detail="El lector no devolvió un resultado válido.")
+    try:
+        payload = json.loads(lines[1])
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=503, detail="El lector no devolvió un resultado válido.") from error
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=503, detail="El lector no devolvió un resultado válido.")
+    return payload
+
+
+def _safe_temporary(code: str, suffix: str) -> Path:
+    directory = (DATA_PATH / "temporales" / code).resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    path = (directory / f"{secrets.token_hex(16)}{suffix}").resolve()
+    try:
+        path.relative_to(directory)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="La ruta temporal no es válida.") from error
+    return path
+
+
+async def _save_pdf_upload(request: Request, destination: Path) -> None:
+    content_type = request.headers.get("content-type", "")
+    if not content_type.lower().startswith("multipart/form-data"):
+        raise HTTPException(status_code=400, detail="La carga del documento no es válida.")
+    length = int(request.headers.get("content-length", "0") or 0)
+    if length > 16 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="El PDF supera el límite de 15 MB.")
+    body = await request.body()
+    message = BytesParser(policy=policy.default).parsebytes(
+        f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("ascii") + body
+    )
+    part = next(
+        (item for item in message.iter_parts() if item.get_param("name", header="content-disposition") == "archivo"),
+        None,
+    )
+    if part is None:
+        raise HTTPException(status_code=400, detail="No se recibió el archivo PDF.")
+    content = part.get_payload(decode=True) or b""
+    if len(content) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="El PDF supera el límite de 15 MB.")
+    if not content.startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="El archivo adjunto no es un PDF válido.")
+    destination.write_bytes(content)
+
+
+def _signature_commands(strokes: list[list[dict[str, float]]]) -> bytes:
+    if not strokes or sum(len(stroke) for stroke in strokes) < 2:
+        raise HTTPException(status_code=400, detail="Registre la firma antes de enviar la solicitud.")
+    if len(strokes) > 100 or sum(len(stroke) for stroke in strokes) > 10_000:
+        raise HTTPException(status_code=413, detail="La firma supera el tamaño permitido.")
+    commands = ["q", "1.4 w", "0.09 0.13 0.16 RG", "1 J", "1 j"]
+    for stroke in strokes:
+        if not stroke:
+            continue
+        points: list[tuple[float, float]] = []
+        for point in stroke:
+            try:
+                x, y = float(point["x"]), float(point["y"])
+            except (KeyError, TypeError, ValueError) as error:
+                raise HTTPException(status_code=400, detail="La firma no es válida.") from error
+            if not 0 <= x <= 1 or not 0 <= y <= 1:
+                raise HTTPException(status_code=400, detail="La firma no es válida.")
+            points.append((72 + x * 250, 58 + (1 - y) * 80))
+        if len(points) == 1:
+            points.append((points[0][0] + 0.1, points[0][1] + 0.1))
+        commands.append(f"{points[0][0]:.2f} {points[0][1]:.2f} m")
+        commands.extend(f"{x:.2f} {y:.2f} l" for x, y in points[1:])
+        commands.append("S")
+    commands.extend(["Q", ""])
+    return "\n".join(commands).encode("ascii")
+
+
+def _sign_forms(code: str, strokes: list[list[dict[str, float]]]) -> None:
+    request_dir = (DATA_PATH / "solicitudes" / code / "formularios").resolve()
+    if not request_dir.is_dir():
+        raise HTTPException(status_code=400, detail="No hay formularios diligenciados para firmar.")
+    commands = _signature_commands(strokes)
+    forms = list(request_dir.glob("FORM_*/formulario.pdf"))
+    if not forms:
+        raise HTTPException(status_code=400, detail="No hay formularios diligenciados para firmar.")
+    for source in forms:
+        output = source.with_name("formulario_firmado.pdf")
+        reader = PdfReader(str(source))
+        writer = PdfWriter()
+        writer.clone_document_from_reader(reader)
+        page = writer.pages[-1]
+        stream = DecodedStreamObject()
+        stream.set_data(commands)
+        reference = writer._add_object(stream)
+        existing = page.get(NameObject("/Contents"))
+        if existing is None:
+            page[NameObject("/Contents")] = reference
+        elif isinstance(existing, ArrayObject):
+            existing.append(reference)
+        else:
+            page[NameObject("/Contents")] = ArrayObject([existing, reference])
+        temporary = output.with_name(f".{output.name}.{secrets.token_hex(8)}.tmp")
+        try:
+            with temporary.open("wb") as stream_file:
+                writer.write(stream_file)
+            os.replace(temporary, output)
+        finally:
+            temporary.unlink(missing_ok=True)
+    signature_path = request_dir.parent / "firmas" / "firma.json"
+    _atomic_json(signature_path, {"trazos": strokes, "registrada_en": int(time.time())})
 
 
 def _bridge_http(error: BridgeError) -> HTTPException:
@@ -411,4 +542,49 @@ def save_form(
         raise HTTPException(status_code=503, detail="No fue posible generar el PDF diligenciado.") from error
     _audit(code, f"FORMULARIO_GUARDADO:{form_code}")
     return payload or {"message": "Formulario guardado correctamente."}
+
+
+@router.post("/solicitudes/{codigo}/requisitos/{requisito}/archivo")
+async def save_document(
+    codigo: str,
+    requisito: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    code = _request_code(codigo)
+    requirement = str(requisito).strip().upper()
+    if requirement not in {"DOC_RUT", "DOC_CERL"}:
+        raise HTTPException(status_code=404, detail="El requisito documental no está disponible.")
+    _require_session(authorization, code)
+    temporary = _safe_temporary(code, ".pdf")
+    try:
+        await _save_pdf_upload(request, temporary)
+        payload = _run_document_reader(code, requirement, temporary)
+    finally:
+        temporary.unlink(missing_ok=True)
+    _audit(code, f"DOCUMENTO_GUARDADO:{requirement}")
+    return payload
+
+
+@router.post("/solicitudes/{codigo}/finalizar")
+def finalize_request(
+    codigo: str,
+    data: FinalSubmission,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    code = _request_code(codigo)
+    _require_session(authorization, code)
+    if not data.aceptacion:
+        raise HTTPException(status_code=400, detail="Confirme la declaración antes de enviar la solicitud.")
+    _sign_forms(code, data.firma)
+    try:
+        payload = _run_bridge("finalize", code)
+    except BridgeError as error:
+        if error.code == "REQUEST_INCOMPLETE":
+            raise HTTPException(status_code=400, detail="Complete todos los requisitos antes de enviar.") from error
+        if error.code == "EMAIL_FAILED":
+            raise HTTPException(status_code=503, detail="No fue posible enviar el expediente por correo.") from error
+        raise _bridge_http(error) from error
+    _audit(code, "SOLICITUD_FINALIZADA")
+    return payload or {"message": "Documentación enviada correctamente para revisión."}
 

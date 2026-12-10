@@ -238,10 +238,12 @@
     const body = new FormData();
     body.append('archivo', file, file.name);
     try {
-      await api(`solicitudes/${encodeURIComponent(requestCode)}/requisitos/${code}/archivo`, {
+      const result = await api(`solicitudes/${encodeURIComponent(requestCode)}/requisitos/${code}/archivo`, {
         method: 'POST', body
       });
-      setStatus('request-status', 'Documento adjuntado correctamente.', 'success');
+      const count = Number(result.administradores || 0);
+      const message = `Documento leído correctamente: ${count} administrador(es) extraído(s).`;
+      setStatus('request-status', message, 'success');
       await loadRequest();
     } catch (error) {
       button.disabled = false;
@@ -501,10 +503,22 @@
       setStatus('request-status', 'Vista previa: la solicitud no fue enviada.', 'success');
       return;
     }
+    if (!signatureStrokes.length) {
+      setStatus('request-status', 'Registre la firma antes de enviar la solicitud.', 'error');
+      return;
+    }
+    if (!$('signature-acceptance').checked) {
+      setStatus('request-status', 'Confirme la declaración antes de enviar la solicitud.', 'error');
+      return;
+    }
     $('submit-request').disabled = true;
     setStatus('request-status', 'Enviando documentación para revisión…');
     try {
-      await api(`solicitudes/${encodeURIComponent(requestCode)}/finalizar`, {method: 'POST'});
+      await api(`solicitudes/${encodeURIComponent(requestCode)}/finalizar`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({firma: signatureStrokes, aceptacion: $('signature-acceptance').checked})
+      });
       setStatus('request-status', 'La documentación fue enviada correctamente para revisión.', 'success');
       await loadRequest();
     } catch (error) {
