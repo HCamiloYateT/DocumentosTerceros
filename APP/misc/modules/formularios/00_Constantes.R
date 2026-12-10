@@ -57,7 +57,7 @@
 .FOR_FT_GN_05_PREDETERMINADO <- list(
   codigo = "FORM_HABEAS",
   codigo_documento = "FT-GN-05",
-  nombre = "Autorización tratamiento de datos personales proveedores – clientes",
+  nombre = "AUTORIZACIÓN DE TRATAMIENTO DE DATOS PERSONALES PROVEEDORES – CLIENTES",
   descripcion = "Seleccione SI o NO para cada finalidad indicada en el formato oficial.",
   tipo = "PDF_ACROFORM",
   version = 7L,

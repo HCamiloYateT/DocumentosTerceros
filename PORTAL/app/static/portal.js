@@ -142,6 +142,23 @@
     const complete = requirement.estado === 'COMPLETADO';
     badge.textContent = complete ? 'Completo' : 'Pendiente';
     badge.dataset.state = complete ? 'complete' : 'pending';
+    if (requirement.tipo === 'DOCUMENTO') {
+      const hasCount = requirement.administradores !== null && requirement.administradores !== undefined &&
+        requirement.administradores !== '';
+      const count = hasCount ? Number(requirement.administradores) : NaN;
+      const message = complete
+        ? `Cargado correctamente${Number.isFinite(count) ? ` · ${count} administrador(es) detectado(s).` : '.'}`
+        : '';
+      setDocumentStatus(requirement.codigo, message, complete ? 'success' : '');
+    }
+  };
+
+  const setDocumentStatus = (code, message, state = '') => {
+    const status = document.querySelector(`[data-document-status="${code}"]`);
+    if (!status) return;
+    status.textContent = message;
+    if (state) status.dataset.state = state;
+    else delete status.dataset.state;
   };
 
   const renderRequest = data => {
@@ -234,7 +251,7 @@
       return;
     }
     button.disabled = true;
-    setStatus('request-status', `Adjuntando ${file.name}…`);
+    setDocumentStatus(code, `Verificando ${file.name}…`);
     const body = new FormData();
     body.append('archivo', file, file.name);
     try {
@@ -242,12 +259,13 @@
         method: 'POST', body
       });
       const count = Number(result.administradores || 0);
-      const message = `Documento leído correctamente: ${count} administrador(es) extraído(s).`;
-      setStatus('request-status', message, 'success');
+      const message = `Cargado correctamente · ${count} administrador(es) detectado(s).`;
+      setDocumentStatus(code, message, 'success');
+      setStatus('request-status', '');
       await loadRequest();
     } catch (error) {
       button.disabled = false;
-      setStatus('request-status', error.message, 'error');
+      setDocumentStatus(code, error.message, 'error');
     }
   };
 
@@ -394,7 +412,7 @@
     const form = payload.formulario;
     const saved = payload.respuestas && payload.respuestas.respuestas ? payload.respuestas.respuestas : {};
     activeFormCode = form.codigo;
-    $('authorization-title').textContent = form.nombre;
+    $('authorization-title').textContent = 'AUTORIZACIÓN DE TRATAMIENTO DE DATOS PERSONALES PROVEEDORES – CLIENTES';
     $('authorization-description').textContent =
       'Seleccione Sí o No para cada finalidad. Los ítems indispensables deben permanecer en Sí.';
     $('authorization-document-code').textContent = form.codigo_documento;
@@ -498,28 +516,49 @@
     return answers;
   };
 
-  const submitRequest = async () => {
-    if (previewMode) {
-      setStatus('request-status', 'Vista previa: la solicitud no fue enviada.', 'success');
-      return;
-    }
+  const setAllPurposes = checked => {
+    document.querySelectorAll('[data-answer-switch="true"]').forEach(control => {
+      control.checked = checked;
+    });
+    setStatus('authorization-status', '');
+  };
+
+  const requestSaveConfirmation = () => {
     if (!signatureStrokes.length) {
-      setStatus('request-status', 'Registre la firma antes de enviar la solicitud.', 'error');
+      setStatus('request-status', 'Registre la firma antes de guardar la solicitud.', 'error');
       return;
     }
     if (!$('signature-acceptance').checked) {
-      setStatus('request-status', 'Confirme la declaración antes de enviar la solicitud.', 'error');
+      setStatus('request-status', 'Confirme la declaración antes de guardar la solicitud.', 'error');
+      return;
+    }
+    $('save-confirmation-dialog').showModal();
+  };
+
+  const submitRequest = async () => {
+    if (previewMode) {
+      $('save-confirmation-dialog').close();
+      setStatus('request-status', 'Vista previa: la solicitud no fue guardada.', 'success');
+      return;
+    }
+    if (!signatureStrokes.length) {
+      setStatus('request-status', 'Registre la firma antes de guardar la solicitud.', 'error');
+      return;
+    }
+    if (!$('signature-acceptance').checked) {
+      setStatus('request-status', 'Confirme la declaración antes de guardar la solicitud.', 'error');
       return;
     }
     $('submit-request').disabled = true;
-    setStatus('request-status', 'Enviando documentación para revisión…');
+    $('save-confirmation-dialog').close();
+    setStatus('request-status', 'Guardando y enviando el expediente…');
     try {
       await api(`solicitudes/${encodeURIComponent(requestCode)}/finalizar`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({firma: signatureStrokes, aceptacion: $('signature-acceptance').checked})
       });
-      setStatus('request-status', 'La documentación fue enviada correctamente para revisión.', 'success');
+      setStatus('request-status', 'Solicitud guardada y expediente enviado correctamente.', 'success');
       await loadRequest();
     } catch (error) {
       $('submit-request').disabled = false;
@@ -549,7 +588,11 @@
       const button = event.target.closest('[data-open-form]');
       if (button) openAuthorization(button.dataset.openForm);
     });
-    $('submit-request').addEventListener('click', submitRequest);
+    $('submit-request').addEventListener('click', requestSaveConfirmation);
+    $('accept-all-purposes').addEventListener('click', () => setAllPurposes(true));
+    $('reject-all-purposes').addEventListener('click', () => setAllPurposes(false));
+    $('cancel-save').addEventListener('click', () => $('save-confirmation-dialog').close());
+    $('confirm-save').addEventListener('click', submitRequest);
     $('close-authorization').addEventListener('click', () => $('authorization-dialog').close());
     $('cancel-authorization').addEventListener('click', () => $('authorization-dialog').close());
     $('open-form-pdf').addEventListener('click', () => {

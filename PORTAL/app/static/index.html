@@ -104,6 +104,7 @@
             <span class="file-name" data-file-name="DOC_RUT">Ningún archivo seleccionado</span>
             <button type="button" class="file-clear" data-clear-file="DOC_RUT" hidden>Quitar</button>
           </div>
+          <p class="document-result" data-document-status="DOC_RUT" aria-live="polite"></p>
           <button class="button button-primary" type="button" data-upload="DOC_RUT" disabled>Adjuntar documento</button>
         </article>
 
@@ -122,6 +123,7 @@
             <span class="file-name" data-file-name="DOC_CERL">Ningún archivo seleccionado</span>
             <button type="button" class="file-clear" data-clear-file="DOC_CERL" hidden>Quitar</button>
           </div>
+          <p class="document-result" data-document-status="DOC_CERL" aria-live="polite"></p>
           <button class="button button-primary" type="button" data-upload="DOC_CERL" disabled>
             Adjuntar documento
           </button>
@@ -176,11 +178,11 @@
 
       <section class="card final-card">
         <div>
-          <h2>Enviar documentación</h2>
-          <p>Revise que los documentos, formularios y la firma estén completos antes de finalizar.</p>
+          <h2>Guardar solicitud</h2>
+          <p>Revise que los documentos, formularios y la firma estén completos antes de guardar.</p>
         </div>
         <button id="submit-request" class="button button-primary" type="button" disabled>
-          Enviar para revisión
+          Guardar
         </button>
       </section>
     </section>
@@ -206,13 +208,44 @@
         <p id="authorization-description" class="dialog-intro">
           Seleccione Sí o No para cada finalidad indicada en el formato oficial.
         </p>
+        <div class="authorization-legal-copy">
+          <p><strong>AUTORIZACIÓN DE TRATAMIENTO DE DATOS PERSONALES PROVEEDORES – CLIENTES</strong></p>
+          <p>He sido informado que por RACAFÉ &amp; CÍA S.C.A identificada con NIT. 860.000.996-0 (en adelante la
+            “Compañía”) actuará como el Responsable del Tratamiento de mis datos personales y ha puesto a mi
+            disposición el correo electrónico atencionusuario@racafe.com, el teléfono (601) 6118700 y la dirección
+            Carrera 11 No. 82-01 en Bogotá, disponible de lunes a viernes en horario 8:00 AM – 5:00 PM para la
+            atención de requerimientos relacionados con el tratamiento de mis datos personales y el ejercicio de
+            mis derechos como Titular de datos personales.</p>
+          <p>Acepto que mis datos personales sean tratados (recolectados, almacenados, organizados, usados,
+            circulados, transmitidos, transferidos, actualizados, rectificados, y gestionados) para los siguientes
+            fines:</p>
+        </div>
         <div class="authorization-summary">
           <div><span>Nombre o razón social</span><strong id="authorization-name">—</strong></div>
           <div><span>Identificación</span><strong id="authorization-identification">—</strong></div>
         </div>
         <fieldset id="authorization-fields" class="authorization-options">
           <legend>Finalidades de la autorización</legend>
+          <div class="authorization-bulk-actions">
+            <button id="accept-all-purposes" class="button button-secondary" type="button">Aceptar todo</button>
+            <button id="reject-all-purposes" class="button button-secondary" type="button">Rechazar todo</button>
+          </div>
         </fieldset>
+        <div class="authorization-legal-copy authorization-legal-closing">
+          <p>Así mismo, autorizo de manera previa, expresa e informada a RACAFÉ &amp; CÍA S.C.A, o a las empresas de
+            cobranza contratadas por ésta para que realicen gestiones de cobro por medio de llamadas telefónicas,
+            mensajes de texto, correos electrónicos, correspondencia y visitas personalizadas en cumplimiento de
+            la Ley 2300 de 2023.</p>
+          <p>Mis derechos como titular de datos personales son los previstos en la Constitución, la Ley 1581 de 2012,
+            Ley 2300 de 2023 y el Decreto 1377 de 2013, los mismos serán tratados conforme a la Política de Tratamiento
+            de Datos Personales de la Compañía publicada en su página de internet; en consecuencia, declaro que: A)
+            He sido informado que mis derechos son, entre otros: conocer, actualizar, rectificar, suprimir y revocar
+            mi información personal; y del procedimiento para ejercer los mismos. B) La compañía me ha informado que
+            es voluntario responder a las preguntas que me sean hechas sobre datos sensibles o datos de menores de
+            edad y serán tratados respetando los derechos fundamentales.</p>
+          <p>De manera expresa, libre y voluntaria autorizo a la Compañía a dar tratamiento a mis datos personales,
+            de conformidad con lo establecido en su política de Tratamiento de Datos y en la presente autorización.</p>
+        </div>
       </section>
 
       <p id="authorization-status" class="status-message" aria-live="polite"></p>
@@ -221,6 +254,19 @@
         <button class="button button-primary" type="submit">Guardar formulario</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="save-confirmation-dialog" class="confirmation-dialog" aria-labelledby="save-confirmation-title">
+    <div class="confirmation-content">
+      <p class="eyebrow">CONFIRMACIÓN</p>
+      <h2 id="save-confirmation-title">Guardar solicitud</h2>
+      <p>Se consolidarán los documentos cargados, las extracciones y los formularios firmados. Después de guardar no
+        podrá modificar esta solicitud.</p>
+      <div class="dialog-actions">
+        <button id="cancel-save" class="button button-secondary" type="button">Cancelar</button>
+        <button id="confirm-save" class="button button-primary" type="button">Confirmar y guardar</button>
+      </div>
+    </div>
   </dialog>
 
   <footer class="portal-footer">

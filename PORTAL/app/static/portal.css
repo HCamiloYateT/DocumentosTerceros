@@ -110,6 +110,12 @@ p { margin: 0 0 16px; }
 .file-selection { height: 28px; min-height: 28px; margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .file-name { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .file-clear { padding: 3px 0; border: 0; background: transparent; color: var(--danger); font-size: 12px; font-weight: 700; }
+.document-result {
+  min-height: 34px; color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1.35;
+}
+.document-result[data-state="success"] { color: var(--success); }
+.document-result[data-state="error"] { color: var(--racafe-red); }
+.requirement-card > .document-result { height: 34px; margin: 0; display: block; overflow: visible; }
 .requirement-card > .button { height: 42px; min-height: 42px; margin-top: auto; }
 
 .form-list { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
@@ -132,13 +138,13 @@ p { margin: 0 0 16px; }
 .final-card { margin-top: 22px; padding: 22px; display: flex; align-items: center; justify-content: space-between; gap: 24px; box-shadow: none; }
 .final-card p { margin: 0; color: var(--muted); }
 .authorization-dialog {
-  width: min(820px, calc(100% - 32px)); max-height: calc(100vh - 32px); padding: 0;
+  width: min(1180px, calc(100% - 32px)); max-height: calc(100vh - 32px); padding: 0;
   border: 0; border-radius: var(--radius); box-shadow: 0 24px 80px rgba(23, 32, 42, .28);
 }
 .authorization-dialog::backdrop { background: rgba(23, 32, 42, .62); }
 .authorization-dialog form { padding: 28px; }
 .dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
-.dialog-heading h2 { max-width: 560px; font-size: 24px; }
+.dialog-heading h2 { max-width: 900px; font-size: 24px; }
 .dialog-close { width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--soft); font-size: 24px; line-height: 1; }
 .dialog-intro { margin: 0 0 18px; color: var(--muted); }
 .form-document-meta {
@@ -153,12 +159,17 @@ p { margin: 0 0 16px; }
 }
 .pdf-preview iframe { width: 100%; height: 620px; border: 0; background: #fff; }
 .pdf-placeholder { min-height: 620px; padding: 30px; display: grid; place-items: center; color: var(--muted); text-align: center; }
-.authorization-response { max-height: 620px; padding-right: 6px; overflow-y: auto; }
+.authorization-response { max-height: 680px; padding-right: 10px; overflow-y: auto; }
+.authorization-legal-copy { color: #344054; font-size: 13px; line-height: 1.55; }
+.authorization-legal-copy p { margin: 0 0 12px; }
+.authorization-legal-closing { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
 .authorization-summary { margin-bottom: 22px; padding: 16px; border-radius: 10px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; background: var(--soft); }
 .authorization-summary div { display: grid; gap: 3px; }
 .authorization-summary span { color: var(--muted); font-size: 12px; }
 .authorization-options { margin: 0; padding: 0; border: 0; display: grid; gap: 10px; }
 .authorization-options legend { margin-bottom: 12px; font-weight: 700; }
+.authorization-bulk-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.authorization-bulk-actions .button { min-height: 34px; padding: 6px 12px; font-size: 12px; }
 .purpose-row {
   padding: 13px 0; border-top: 1px solid var(--line); display: grid;
   grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 12px;
@@ -194,6 +205,14 @@ p { margin: 0 0 16px; }
 
 .acceptance-check { padding-top: 18px; border-top: 1px solid var(--line); }
 .dialog-actions { margin-top: 24px; display: flex; justify-content: flex-end; gap: 10px; }
+.confirmation-dialog {
+  width: min(520px, calc(100% - 32px)); padding: 0; border: 0; border-radius: var(--radius);
+  box-shadow: 0 24px 80px rgba(23, 32, 42, .28);
+}
+.confirmation-dialog::backdrop { background: rgba(23, 32, 42, .62); }
+.confirmation-content { padding: 28px; }
+.confirmation-content h2 { margin-bottom: 12px; }
+.confirmation-content > p:not(.eyebrow) { margin: 0; color: var(--muted); line-height: 1.55; }
 .portal-footer { padding: 22px clamp(20px, 5vw, 72px); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 20px; color: var(--muted); font-size: 12px; }
 .footer-brand { display: inline-flex; align-items: center; gap: 10px; }
 .footer-brand img { width: 34px; height: 34px; object-fit: contain; }
