@@ -202,28 +202,20 @@
         <button id="open-form-pdf" class="button button-secondary" type="button">Ver PDF original</button>
       </div>
 
-      <div class="authorization-layout">
-        <section class="pdf-preview" aria-label="Vista del formato oficial">
-          <iframe id="authorization-pdf" title="Formato oficial FT-GN-05" hidden></iframe>
-          <div id="authorization-pdf-placeholder" class="pdf-placeholder">
-            El formato oficial se mostrará al consultar una solicitud activa.
-          </div>
-        </section>
+      <section class="authorization-response">
+        <p id="authorization-description" class="dialog-intro">
+          Seleccione Sí o No para cada finalidad indicada en el formato oficial.
+        </p>
+        <div class="authorization-summary">
+          <div><span>Nombre o razón social</span><strong id="authorization-name">—</strong></div>
+          <div><span>Identificación</span><strong id="authorization-identification">—</strong></div>
+        </div>
+        <fieldset id="authorization-fields" class="authorization-options">
+          <legend>Finalidades de la autorización</legend>
+        </fieldset>
+      </section>
 
-        <section class="authorization-response">
-          <p id="authorization-description" class="dialog-intro">
-            Seleccione SI o NO para cada finalidad indicada en el formato oficial.
-          </p>
-          <div class="authorization-summary">
-            <div><span>Nombre o razón social</span><strong id="authorization-name">—</strong></div>
-            <div><span>Identificación</span><strong id="authorization-identification">—</strong></div>
-          </div>
-          <fieldset id="authorization-fields" class="authorization-options">
-            <legend>Información del formulario</legend>
-          </fieldset>
-        </section>
-      </div>
-
+      <p id="authorization-status" class="status-message" aria-live="polite"></p>
       <div class="dialog-actions">
         <button id="cancel-authorization" class="button button-secondary" type="button">Volver</button>
         <button class="button button-primary" type="submit">Guardar formulario</button>

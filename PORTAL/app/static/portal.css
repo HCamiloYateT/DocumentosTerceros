@@ -132,7 +132,7 @@ p { margin: 0 0 16px; }
 .final-card { margin-top: 22px; padding: 22px; display: flex; align-items: center; justify-content: space-between; gap: 24px; box-shadow: none; }
 .final-card p { margin: 0; color: var(--muted); }
 .authorization-dialog {
-  width: min(1180px, calc(100% - 32px)); max-height: calc(100vh - 32px); padding: 0;
+  width: min(820px, calc(100% - 32px)); max-height: calc(100vh - 32px); padding: 0;
   border: 0; border-radius: var(--radius); box-shadow: 0 24px 80px rgba(23, 32, 42, .28);
 }
 .authorization-dialog::backdrop { background: rgba(23, 32, 42, .62); }
@@ -160,11 +160,29 @@ p { margin: 0 0 16px; }
 .authorization-options { margin: 0; padding: 0; border: 0; display: grid; gap: 10px; }
 .authorization-options legend { margin-bottom: 12px; font-weight: 700; }
 .purpose-row {
-  padding: 11px 0; border-top: 1px solid var(--line); display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto; align-items: start; gap: 10px;
+  padding: 13px 0; border-top: 1px solid var(--line); display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 12px;
 }
 .purpose-number { color: var(--racafe-red); font-size: 12px; font-weight: 800; }
+.purpose-copy { display: grid; gap: 4px; }
 .purpose-row p { margin: 0; color: #344054; font-size: 13px; }
+.purpose-required { color: var(--racafe-red); font-size: 11px; font-weight: 700; }
+.purpose-switch { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+.purpose-switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.purpose-switch-control {
+  position: relative; width: 42px; height: 23px; border-radius: 999px; background: #a8b0ba;
+  cursor: pointer; transition: background .18s ease;
+}
+.purpose-switch-control::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 17px; height: 17px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(23, 32, 42, .28);
+  transition: transform .18s ease;
+}
+.purpose-switch input:checked + .purpose-switch-control { background: var(--racafe-red); }
+.purpose-switch input:checked + .purpose-switch-control::after { transform: translateX(19px); }
+.purpose-switch input:focus-visible + .purpose-switch-control {
+  outline: 3px solid rgba(229, 39, 31, .22); outline-offset: 2px;
+}
 .purpose-choices { display: flex; gap: 10px; }
 .purpose-choices label, .acceptance-check { display: flex; align-items: flex-start; gap: 5px; }
 .purpose-choices input[type="radio"], .purpose-choices input[type="checkbox"], .acceptance-check input {
