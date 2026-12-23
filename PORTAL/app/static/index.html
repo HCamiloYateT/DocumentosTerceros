@@ -10,11 +10,15 @@
 </head>
 <body>
   <header class="portal-header">
-    <a class="brand" href="./" aria-label="Racafé, inicio">
-      <img class="brand-logo" src="./static/logo-racafe.png" alt="Racafé">
-      <span class="brand-area">Gestión documental de terceros</span>
-    </a>
-    <span class="secure-label">Acceso protegido</span>
+    <div class="brand">
+      <img src="./static/sello-racafe.png" alt="Racafé">
+      <span class="brand-text">Gestión Documental de Terceros</span>
+    </div>
+    <div class="header-user">
+      <span id="header-user" class="header-user-name">Acceso protegido</span>
+      <span class="header-user-separator" aria-hidden="true">|</span>
+      <span id="header-request" class="header-badge">Sin solicitud</span>
+    </div>
   </header>
 
   <main class="portal-shell">
@@ -30,6 +34,7 @@
           <li>El acceso se valida mediante un código enviado al correo registrado.</li>
           <li>El enlace y el código son personales; no deben compartirse.</li>
           <li>Los archivos se asocian exclusivamente a la solicitud indicada.</li>
+          <li>La sesión se cerrará automáticamente al finalizar o por inactividad.</li>
         </ul>
       </div>
 
@@ -286,8 +291,8 @@
   </div>
 
   <footer class="portal-footer">
-    <span class="footer-brand"><img src="./static/sello-racafe.png" alt="">Racafé &amp; Cía. S.C.A.</span>
-    <span>La sesión se cerrará automáticamente al finalizar o por inactividad.</span>
+    <span class="app-badge app-badge--prototipo">PROTOTIPO</span>
+    <img src="./static/logo-racafe.png" alt="Racafé">
   </footer>
 </body>
 </html>
