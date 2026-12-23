@@ -12,5 +12,7 @@ app_badge <- function(estado = badge_estado) {
 
 # Pie de página con distintivo y logo
 footer <- bs4Dash::bs4DashFooter(
-  left = app_badge(), right = tags$img(src = .logo_url, alt = "Racafé", height = "30"), fixed = TRUE
+  left = app_badge(),
+  right = tags$img(src = paste0(.url_compartido, "/img/logo.png"), alt = "Racafé", height = "40"),
+  fixed = TRUE
 )

@@ -16,13 +16,11 @@ function(input, output, session) {
     unique(stringr::str_to_upper(trimws(as.character(valor))))
   })
 
-  # Usuario y grupos en el encabezado
-  output$identidad <- renderUI({
-    badges <- lapply(grupo(), function(x) tags$span(class = "badge badge-secondary ml-1", x))
-    tagList(tags$span(class = "text-muted", usuario()),
-            tags$span(class = "text-muted", " | "),
-            badges)
-  })
+  # Identidad del encabezado: usuario como texto y un badge por cada grupo
+  output$user <- renderUI(tags$span(class = "template-user-identidad", usuario()))
+  output$groups <- renderUI(lapply(grupo(), function(x) {
+    tags$span(class = "badge badge-secondary", x)
+  }))
 
   # Recarga manual de los índices
   observeEvent(input$BTN_Actualizar, {
