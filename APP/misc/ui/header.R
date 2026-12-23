@@ -24,3 +24,6 @@ header <- bs4Dash::bs4DashNavbar(
     )
   )
 )
+# bs4Dash siempre dibuja el botón del controlbar; se retira porque la app no lo usa
+header[[1]] <- htmltools::tagQuery(header[[1]])$
+  find("#controlbar-toggle")$parent()$remove()$allTags()
