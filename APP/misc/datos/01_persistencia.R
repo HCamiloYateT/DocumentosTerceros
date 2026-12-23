@@ -88,13 +88,12 @@ InicializarPersistenciaDocumentos <- function() {
   ruta_version <- file.path(.RUTAS_DOCUMENTOS$raiz, "schema_version.rds")
   version <- .LeerRDS(ruta_version, function() 0L)
   if (!identical(as.integer(version), DOCUMENTOS_SCHEMA_VERSION)) {
-    .ConBloqueo("persistencia", {
-      unlink(.RUTAS_DOCUMENTOS$indices, recursive = TRUE, force = TRUE)
-      unlink(.RUTAS_DOCUMENTOS$solicitudes, recursive = TRUE, force = TRUE)
-      dir.create(.RUTAS_DOCUMENTOS$indices, recursive = TRUE, showWarnings = FALSE)
-      dir.create(.RUTAS_DOCUMENTOS$solicitudes, recursive = TRUE, showWarnings = FALSE)
-      .EscribirRDSAtomico(DOCUMENTOS_SCHEMA_VERSION, ruta_version)
-    })
+    # Solo un almacenamiento vacío puede inicializarse; nunca se borran expedientes
+    if (length(list.files(c(.RUTAS_DOCUMENTOS$indices, .RUTAS_DOCUMENTOS$solicitudes)))) {
+      stop("Hay expedientes, pero schema_version.rds falta o no corresponde a la versión ",
+           DOCUMENTOS_SCHEMA_VERSION, ". Restaure el archivo o migre los datos.", call. = FALSE)
+    }
+    .EscribirRDSAtomico(DOCUMENTOS_SCHEMA_VERSION, ruta_version)
   }
 
   indices <- list(
@@ -378,7 +377,8 @@ ActualizarCompletitudSolicitud <- function(codigo_solicitud, usuario = "SISTEMA"
     if (requisitos$TipoRequisito[i] == "DOCUMENTO") {
       file.exists(file.path(absoluta, "documento.pdf")) && file.exists(file.path(absoluta, "resumen.xlsx"))
     } else {
-      file.exists(file.path(absoluta, "formulario.pdf"))
+      # El portal registra la ruta del PDF; Shiny, la carpeta de la versión
+      file.exists(if (dir.exists(absoluta)) file.path(absoluta, "formulario.pdf") else absoluta)
     }
   }, logical(1))
 

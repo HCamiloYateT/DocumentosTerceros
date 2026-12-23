@@ -39,7 +39,9 @@ InicioServer <- function(id, recarga, usuario, grupo) {
     solicitudes <- reactive({
       recarga()
       datos <- ListarSolicitudes()
-      if (any(grupo() %in% c("ANALÍTICA", "ANALITICA"))) return(datos)
+      # Analítica y los usuarios auditores consultan todas las solicitudes
+      if (any(grupo() %in% c("ANALÍTICA", "ANALITICA")) ||
+          usuario() %in% .INICIO_USUARIOS_AUDITORES) return(datos)
       dplyr::filter(datos, CreadoPor == usuario())
     })
 

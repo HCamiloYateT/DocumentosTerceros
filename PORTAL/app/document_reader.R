@@ -13,6 +13,7 @@ script_path <- normalizePath(sub("^--file=", "", script_arg[[1L]]), winslash = "
 source(file.path(.ruta_app, "misc", "config", "00_config.R"), local = FALSE)
 source(file.path(.ruta_app, "misc", "datos", "00_contratos.R"), local = FALSE)
 source(file.path(.ruta_app, "misc", "datos", "01_persistencia.R"), local = FALSE)
+source(file.path(.ruta_app, "misc", "datos", "02_comunicaciones.R"), local = FALSE)
 
 codigo_solicitud <- trimws(toupper(args[[1L]]))
 codigo_requisito <- trimws(toupper(args[[2L]]))

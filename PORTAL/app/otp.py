@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from pypdf import PdfReader, PdfWriter
@@ -252,13 +253,9 @@ def _signature_commands(strokes: list[list[dict[str, float]]]) -> bytes:
 
 def _sign_forms(code: str, strokes: list[list[dict[str, float]]]) -> None:
     request_dir = (DATA_PATH / "solicitudes" / code / "formularios").resolve()
-    if not request_dir.is_dir():
-        raise HTTPException(status_code=400, detail="No hay formularios diligenciados para firmar.")
     commands = _signature_commands(strokes)
-    forms = list(request_dir.glob("FORM_*/formulario.pdf"))
-    if not forms:
-        raise HTTPException(status_code=400, detail="No hay formularios diligenciados para firmar.")
-    for source in forms:
+    # Una solicitud puede no incluir formularios; el puente valida los obligatorios al finalizar
+    for source in request_dir.glob("FORM_*/formulario.pdf"):
         output = source.with_name("formulario_firmado.pdf")
         reader = PdfReader(str(source))
         writer = PdfWriter()
@@ -580,7 +577,7 @@ def save_form(
     serialized = json.dumps(data.respuestas, ensure_ascii=False, separators=(",", ":"))
     if len(serialized.encode("utf-8")) > 100_000:
         raise HTTPException(status_code=413, detail="Las respuestas superan el tamaño permitido.")
-    output = DATA_PATH / "solicitudes" / code / "formularios" / form_code / "formulario.pdf"
+    output = DATA_PATH / "solicitudes" / code / "formularios" / form_code / "formulario_nuevo.pdf"
     try:
         detail = _run_bridge("form", code, form_code)
         request = _run_bridge("request", code)
@@ -612,11 +609,12 @@ async def save_document(
     requirement = str(requisito).strip().upper()
     if requirement not in {"DOC_RUT", "DOC_CERL"}:
         raise HTTPException(status_code=404, detail="El requisito documental no está disponible.")
-    _require_session(authorization, code)
+    # Las operaciones bloqueantes van a otro hilo para no congelar el portal
+    await run_in_threadpool(_require_session, authorization, code)
     temporary = _safe_temporary(code, ".pdf")
     try:
         await _save_pdf_upload(request, temporary)
-        payload = _run_document_reader(code, requirement, temporary)
+        payload = await run_in_threadpool(_run_document_reader, code, requirement, temporary)
     finally:
         temporary.unlink(missing_ok=True)
     _audit(code, f"DOCUMENTO_GUARDADO:{requirement}")

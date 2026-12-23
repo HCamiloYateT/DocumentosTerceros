@@ -1,7 +1,8 @@
 # Puente mínimo entre FastAPI y los índices RDS de DocumentosTerceros ----
+# Señala un error en lugar de usar quit(), que omite on.exit() y dejaría el bloqueo puesto
 .bridge_fail <- function(code) {
-  cat("ERROR\n", code, "\n", sep = "")
-  quit(save = "no", status = 2L, runLast = FALSE)
+  clases <- c("bridge_error", "error", "condition")
+  stop(structure(list(message = code, call = NULL), class = clases))
 }
 
 .bridge_read <- function(path) {
@@ -150,8 +151,13 @@
     guardado_en = format(now, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
   )
   request_dir <- file.path(data_path, "solicitudes", code)
-  response_path <- file.path(request_dir, "formularios", form_code, "respuesta.json")
-  .bridge_write_json(response, response_path)
+  form_dir <- file.path(request_dir, "formularios", form_code)
+  # El PDF nuevo reemplaza al anterior solo después de validar las respuestas
+  pdf_nuevo <- file.path(form_dir, "formulario_nuevo.pdf")
+  if (!file.rename(pdf_nuevo, file.path(form_dir, "formulario.pdf"))) {
+    .bridge_fail("FORM_INVALID")
+  }
+  .bridge_write_json(response, file.path(form_dir, "respuesta.json"))
 
   index_path <- file.path(data_path, "indices", "requisitos.rds")
   requirements <- .bridge_read(index_path)
@@ -159,8 +165,6 @@
   if (sum(selected) != 1L) .bridge_fail("FORM_NOT_AVAILABLE")
   requirements$Estado[selected] <- "COMPLETADO"
   requirements$VersionVigente[selected] <- as.integer(form$formulario$version)
-  pdf_path <- file.path(request_dir, "formularios", form_code, "formulario.pdf")
-  if (!file.exists(pdf_path)) .bridge_fail("FORM_INVALID")
   requirements$RutaRelativa[selected] <- file.path(
     "solicitudes", code, "formularios", form_code, "formulario.pdf"
   )
@@ -425,6 +429,9 @@
 status <- tryCatch({
   .bridge_main()
   0L
+}, bridge_error = function(e) {
+  cat("ERROR\n", conditionMessage(e), "\n", sep = "")
+  2L
 }, error = function(e) {
   cat("ERROR\nBRIDGE_ERROR\n")
   1L
