@@ -92,6 +92,20 @@ class FlujoTest(unittest.TestCase):
             self.assertEqual(self.guardar_formulario(SOLO_FORM).status_code, 400)
         self.assertEqual(self.guardar_formulario(SOLO_FORM).status_code, 200)
 
+    def test_validacion_previa_no_guarda(self):
+        ruta = "requisitos/DOC_RUT/validar"
+        valido = {"archivo": ("rut.pdf", self.rut.read_bytes(), "application/pdf")}
+        respuesta = self.enviar(SOLO_FORM, ruta, files=valido)
+        self.assertEqual((respuesta.status_code, respuesta.json()["administradores"]), (200, 1))
+        ajeno = Path(DATOS.name) / "ajeno.pdf"
+        lienzo = canvas.Canvas(str(ajeno))
+        lienzo.drawString(20, 800, "Factura")
+        lienzo.save()
+        invalido = {"archivo": ("ajeno.pdf", ajeno.read_bytes(), "application/pdf")}
+        self.assertEqual(self.enviar(SOLO_FORM, ruta, files=invalido).status_code, 422)
+        documentos = Path(DATOS.name, "solicitudes", SOLO_FORM, "documentos")
+        self.assertEqual(list(documentos.rglob("*.pdf")), [])
+
     def test_lectura_no_ocupa_el_ciclo_de_eventos(self):
         def lector(*_):
             with self.assertRaises(RuntimeError):

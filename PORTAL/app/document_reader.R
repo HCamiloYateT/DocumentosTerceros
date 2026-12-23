@@ -1,7 +1,9 @@
 # Lectura documental y persistencia del expediente ----
 # Argumentos y dependencias del proceso
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 3L) stop("Uso: document_reader.R SOLICITUD REQUISITO PDF", call. = FALSE)
+if (!length(args) %in% 3:4) {
+  stop("Uso: document_reader.R SOLICITUD REQUISITO PDF [VALIDAR]", call. = FALSE)
+}
 
 required <- c("dplyr", "digest", "jsonlite", "openxlsx", "pdftools", "stringr", "tibble")
 missing <- required[!vapply(required, requireNamespace, logical(1), quietly = TRUE)]
@@ -241,6 +243,14 @@ resultado <- tryCatch(
     quit(save = "no", status = 2L, runLast = FALSE)
   }
 )
+
+# La validación previa informa el resultado sin guardar el documento
+if (identical(args[4L], "VALIDAR")) {
+  cat("JSON\n", jsonlite::toJSON(list(message = "Documento validado correctamente.",
+                                      administradores = nrow(resultado)), auto_unbox = TRUE), "\n",
+      sep = "")
+  quit(save = "no", runLast = FALSE)
+}
 
 # Guarda el documento y los metadatos de la extracción
 ruta_version <- GuardarDocumentoSolicitud(

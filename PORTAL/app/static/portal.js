@@ -38,10 +38,41 @@
     $('portal-notification-title').textContent = title;
     $('portal-notification-message').textContent = message;
     notification.dataset.state = state;
+    $('portal-notification-list').hidden = true;
     notification.hidden = false;
     notificationTimer = window.setTimeout(() => {
       notification.hidden = true;
     }, 7000);
+  };
+
+  const pendingItems = () => [
+    ...(requestData ? requestData.requisitos : []).map(item => [item.nombre, item.estado === 'COMPLETADO']),
+    ['Firma del representante', signatureStrokes.length > 0],
+    ['Declaración de veracidad', $('signature-acceptance').checked]
+  ];
+
+  const showChecklist = () => {
+    const items = pendingItems();
+    notify('Solicitud incompleta', 'Complete los puntos pendientes antes de guardar:');
+    // El checklist permanece abierto hasta que se complete o se cierre
+    clearTimeout(notificationTimer);
+    $('portal-notification-list').replaceChildren(...items.map(([name, done]) => {
+      const item = document.createElement('li');
+      item.dataset.done = done;
+      item.textContent = name;
+      const state = document.createElement('span');
+      state.className = 'sr-only';
+      state.textContent = done ? ' (completo)' : ' (pendiente)';
+      item.append(state);
+      return item;
+    }));
+    $('portal-notification-list').hidden = false;
+  };
+
+  const refreshChecklist = () => {
+    if ($('portal-notification').hidden || $('portal-notification-list').hidden) return;
+    if (pendingItems().every(([, done]) => done)) $('portal-notification').hidden = true;
+    else showChecklist();
   };
 
   const showCompletion = () => {
@@ -180,7 +211,8 @@
     const complete = requirement.estado === 'COMPLETADO';
     badge.textContent = complete ? 'Completo' : 'Pendiente';
     badge.dataset.state = complete ? 'complete' : 'pending';
-    if (requirement.tipo === 'DOCUMENTO') {
+    // Un archivo en proceso conserva su propio mensaje de validación
+    if (requirement.tipo === 'DOCUMENTO' && !selectedFiles.has(requirement.codigo)) {
       const hasCount = requirement.administradores !== null && requirement.administradores !== undefined &&
         requirement.administradores !== '';
       const count = hasCount ? Number(requirement.administradores) : NaN;
@@ -223,6 +255,7 @@
     $('access-panel').hidden = true;
     $('request-panel').hidden = false;
     window.requestAnimationFrame(resizeSignatureCanvas);
+    refreshChecklist();
   };
 
   const loadRequest = async () => {
@@ -248,23 +281,22 @@
     const button = document.querySelector(`[data-upload="${code}"]`);
     const clear = document.querySelector(`[data-clear-file="${code}"]`);
     button.disabled = true;
+    selectedFiles.delete(code);
+    // Permite volver a elegir el mismo archivo después de un error
+    input.value = '';
     if (!file) {
-      selectedFiles.delete(code);
-      input.value = '';
       label.textContent = 'Ningún archivo seleccionado';
       clear.hidden = true;
       setDocumentStatus(code, '');
       return;
     }
     if (file.type !== 'application/pdf' || !file.name.toLowerCase().endsWith('.pdf')) {
-      input.value = '';
       label.textContent = 'Seleccione un archivo PDF válido.';
       clear.hidden = true;
       setDocumentStatus(code, 'El archivo seleccionado no es un PDF válido.', 'error');
       return;
     }
     if (file.size > MAX_FILE_SIZE) {
-      input.value = '';
       label.textContent = 'El archivo supera el límite de 15 MB.';
       clear.hidden = true;
       setDocumentStatus(code, 'El archivo supera el límite permitido.', 'error');
@@ -273,8 +305,35 @@
     selectedFiles.set(code, file);
     label.textContent = file.name;
     clear.hidden = false;
-    button.disabled = false;
-    setDocumentStatus(code, 'Pendiente de verificación.');
+    validateFile(code, file);
+  };
+
+  const documentBody = file => {
+    const body = new FormData();
+    body.append('archivo', file, file.name);
+    return body;
+  };
+
+  const validateFile = async (code, file) => {
+    const button = document.querySelector(`[data-upload="${code}"]`);
+    if (previewMode) {
+      button.disabled = false;
+      setDocumentStatus(code, 'Vista previa: el documento no fue enviado a validación.');
+      return;
+    }
+    setDocumentStatus(code, 'Validando documento…');
+    try {
+      const result = await api(`solicitudes/${encodeURIComponent(requestCode)}/requisitos/${code}/validar`, {
+        method: 'POST', body: documentBody(file)
+      });
+      // Se ignora la respuesta si el archivo se cambió o se quitó durante la validación
+      if (selectedFiles.get(code) !== file) return;
+      button.disabled = false;
+      const count = Number(result.administradores || 0);
+      setDocumentStatus(code, `Documento válido · ${count} administrador(es) detectado(s). Pulse Adjuntar.`, 'success');
+    } catch (error) {
+      if (selectedFiles.get(code) === file) setDocumentStatus(code, error.message, 'error');
+    }
   };
 
   const selectFile = event => {
@@ -300,19 +359,19 @@
     }
     button.disabled = true;
     setStatus('request-status', '');
-    setDocumentStatus(code, `Verificando ${file.name}…`);
-    const body = new FormData();
-    body.append('archivo', file, file.name);
+    setDocumentStatus(code, `Adjuntando ${file.name}…`);
     try {
       const result = await api(`solicitudes/${encodeURIComponent(requestCode)}/requisitos/${code}/archivo`, {
-        method: 'POST', body
+        method: 'POST', body: documentBody(file)
       });
+      if (selectedFiles.get(code) === file) selectedFiles.delete(code);
       const count = Number(result.administradores || 0);
       const message = `Cargado correctamente · ${count} administrador(es) detectado(s).`;
       setDocumentStatus(code, message, 'success');
       setStatus('request-status', '');
       await loadRequest();
     } catch (error) {
+      if (selectedFiles.get(code) !== file) return;
       button.disabled = false;
       setDocumentStatus(code, error.message, 'error');
     }
@@ -394,6 +453,7 @@
     $('clear-signature').disabled = false;
     $('signature-status').textContent = 'Firma registrada';
     $('signature-status').dataset.state = 'complete';
+    refreshChecklist();
   };
 
   const clearSignature = () => {
@@ -404,6 +464,7 @@
     $('clear-signature').disabled = true;
     $('signature-status').textContent = 'Firma pendiente';
     delete $('signature-status').dataset.state;
+    refreshChecklist();
   };
 
   const initializeSignature = () => {
@@ -573,13 +634,8 @@
   };
 
   const requestSaveConfirmation = () => {
-    const missing = requestData
-      ? requestData.requisitos.filter(item => item.estado !== 'COMPLETADO').map(item => item.nombre)
-      : [];
-    if (!signatureStrokes.length) missing.push('firma del representante');
-    if (!$('signature-acceptance').checked) missing.push('declaración de veracidad');
-    if (missing.length) {
-      notify('Solicitud incompleta', `Complete antes de guardar: ${missing.join(', ')}.`);
+    if (pendingItems().some(([, done]) => !done)) {
+      showChecklist();
       return;
     }
     $('save-confirmation-dialog').showModal();
@@ -639,6 +695,7 @@
       if (button) openAuthorization(button.dataset.openForm);
     });
     $('submit-request').addEventListener('click', requestSaveConfirmation);
+    $('signature-acceptance').addEventListener('change', refreshChecklist);
     $('accept-all-purposes').addEventListener('click', () => setAllPurposes(true));
     $('reject-all-purposes').addEventListener('click', () => setAllPurposes(false));
     $('cancel-save').addEventListener('click', () => $('save-confirmation-dialog').close());
