@@ -1,10 +1,9 @@
 # Comunicaciones de solicitudes ----
+# Enlace público del portal; exige HTTPS
 ConstruirEnlaceSolicitud <- function(codigo_solicitud) {
   codigo_solicitud <- .ValidarCodigoRuta(codigo_solicitud, "código de solicitud")
-  base <- Sys.getenv(
-    "DOCUMENTOS_PUBLIC_BASE_URL",
-    unset = "https://analitica.racafe.com/documentosterceros/"
-  )
+  base <- Sys.getenv("DOCUMENTOS_PUBLIC_BASE_URL",
+                     unset = "https://analitica.racafe.com/documentosterceros/")
   base <- sub("/+$", "", trimws(base))
   if (!grepl("^https://", base, ignore.case = TRUE)) {
     stop("DOCUMENTOS_PUBLIC_BASE_URL debe usar HTTPS.", call. = FALSE)
@@ -12,6 +11,7 @@ ConstruirEnlaceSolicitud <- function(codigo_solicitud) {
   paste0(base, "/?solicitud=", utils::URLencode(codigo_solicitud, reserved = TRUE))
 }
 
+# Agrega un evento al historial de la solicitud
 RegistrarComunicacionSolicitud <- function(codigo_solicitud, destinatario, asunto, estado, usuario,
                                            detalle = "", canal = "CORREO") {
   codigo_solicitud <- .ValidarCodigoRuta(codigo_solicitud, "código de solicitud")
@@ -33,25 +33,29 @@ RegistrarComunicacionSolicitud <- function(codigo_solicitud, destinatario, asunt
   invisible(codigo_solicitud)
 }
 
+# Eventos registrados de una solicitud
 ListarEventosSolicitud <- function(codigo_solicitud) {
   codigo_solicitud <- .ValidarCodigoRuta(codigo_solicitud, "código de solicitud")
   ruta <- file.path(.RutaSolicitud(codigo_solicitud), "comunicaciones", "eventos.rds")
   .LeerRDS(ruta, .EventosVacio)
 }
 
+# Une creación, comunicaciones y vencimiento en orden cronológico
 ListarCronologiaSolicitud <- function(codigo_solicitud) {
   codigo_solicitud <- .ValidarCodigoRuta(codigo_solicitud, "código de solicitud")
   solicitudes <- ListarSolicitudes()
   solicitud <- solicitudes[match(codigo_solicitud, solicitudes$CodigoSolicitud), ]
-  if (!nrow(solicitud) || is.na(solicitud$CodigoSolicitud)) stop("La solicitud no existe.", call. = FALSE)
+  if (!nrow(solicitud) || is.na(solicitud$CodigoSolicitud)) {
+    stop("La solicitud no existe.", call. = FALSE)
+  }
 
-  creacion <- tibble::tibble(
-    Fecha = solicitud$CreadoEn, Evento = "CREADA", Canal = "SISTEMA",
-    Detalle = "Solicitud creada.", RegistradoPor = solicitud$CreadoPor
-  )
+  creacion <- tibble::tibble(Fecha = solicitud$CreadoEn, Evento = "CREADA", Canal = "SISTEMA",
+                             Detalle = "Solicitud creada.", RegistradoPor = solicitud$CreadoPor)
+  # Eventos con los nombres de columna de la cronología
   eventos <- ListarEventosSolicitud(codigo_solicitud) %>%
     dplyr::transmute(Fecha = RegistradoEn, Evento = Estado, Canal, Detalle, RegistradoPor)
-  vencida <- solicitud$VenceEn < as.POSIXct(Sys.time(), tz = "UTC") && solicitud$PorcentajeCompletitud < 100
+  vencida <- solicitud$VenceEn < as.POSIXct(Sys.time(), tz = "UTC") &&
+    solicitud$PorcentajeCompletitud < 100
   if (isTRUE(vencida)) {
     eventos <- dplyr::bind_rows(
       eventos,

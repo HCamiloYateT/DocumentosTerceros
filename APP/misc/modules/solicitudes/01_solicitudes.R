@@ -1,63 +1,82 @@
 # Módulo de solicitudes ----
+## UI ----
+# Formulario individual y panel para compartir
 .sol_individual_ui <- function(ns) {
   tagList(
     tags$div(class = "documentos-cajas-row"),
     fluidRow(
       column(
         width = 6,
-        racafePanel(
+        racafeForms::racafePanel(
           "Datos del tercero",
-          racafeForm(
+          racafeForms::racafeForm(
             id = "solicitud_individual", ns = ns, variant = "plain",
-            racafeInputText("nombre", "Nombre completo o razón social", required = TRUE, ns = ns),
-            racafeFormRow(
+            racafeForms::racafeInputText("nombre", "Nombre completo o razón social",
+                                         required = TRUE, ns = ns),
+            racafeForms::racafeFormRow(
               columns = 2, responsive = "auto",
-              racafeInputSelect("tipo_documento", "Tipo de documento", choices = .SOL_TIPOS_DOCUMENTO,
-                                selected = "NIT", empty = FALSE, ns = ns),
-              racafeInputText("numero_documento", "Número de documento", required = TRUE, ns = ns)
+              racafeForms::racafeInputSelect("tipo_documento", "Tipo de documento",
+                                             choices = .SOL_TIPOS_DOCUMENTO, selected = "NIT",
+                                             empty = FALSE, ns = ns),
+              racafeForms::racafeInputText("numero_documento", "Número de documento",
+                                           required = TRUE, ns = ns)
             ),
-            racafeFormRow(
+            racafeForms::racafeFormRow(
               columns = 2, responsive = "auto",
-              racafeInputText("correo", "Correo electrónico", type = "email", required = TRUE, ns = ns),
-              racafeInputText("celular", "Celular", type = "tel", ns = ns)
+              racafeForms::racafeInputText("correo", "Correo electrónico", type = "email",
+                                           required = TRUE, ns = ns),
+              racafeForms::racafeInputText("celular", "Celular", type = "tel", ns = ns)
             ),
-            racafeInputSelect("documentos", "Documentos a incluir", choices = .sol_requisitos_disponibles(),
-                              selected = unname(.sol_requisitos_disponibles()), multiple = TRUE, empty = FALSE,
-                              gender = "m", ns = ns),
-            racafeInputNumeric("vigencia_dias", "Vigencia del enlace en días", value = DOCUMENTOS_VIGENCIA_DIAS,
-                               format = "integer", min = 1, max = 30, ns = ns),
-            racafeFormFooter(racafeButton("crear_solicitud", "Crear solicitud", icon = "folder-plus", ns = ns))
+            racafeForms::racafeInputSelect("documentos", "Documentos a incluir",
+                                           choices = .sol_requisitos_disponibles(),
+                                           selected = unname(.sol_requisitos_disponibles()),
+                                           multiple = TRUE, empty = FALSE, gender = "m", ns = ns),
+            racafeForms::racafeInputNumeric("vigencia_dias", "Vigencia del enlace en días",
+                                            value = DOCUMENTOS_VIGENCIA_DIAS, format = "integer",
+                                            min = 1, max = 30, ns = ns),
+            racafeForms::racafeFormFooter(
+              racafeForms::racafeButton("crear_solicitud", "Crear solicitud",
+                                        icon = "folder-plus", ns = ns)
+            )
           )
         )
       ),
-      column(width = 6, racafePanel("Compartir con el tercero", uiOutput(ns("compartir_individual"))))
+      column(width = 6,
+             racafeForms::racafePanel("Compartir con el tercero",
+                                      uiOutput(ns("compartir_individual"))))
     )
   )
 }
 
+# Carga masiva desde Excel
 .sol_masiva_ui <- function(ns) {
   tagList(
     tags$div(class = "documentos-cajas-row"),
     fluidRow(
       column(
         width = 6,
-        racafePanel(
+        racafeForms::racafePanel(
           "Archivo de solicitudes",
-          racafeInputFile("archivo_masivo", "Archivo Excel", accept = ".xlsx",
-                          max_size = .SOL_MAX_ARCHIVO, help = "Máximo 100 solicitudes por archivo.", ns = ns),
-          p("Columnas: Nombre, TipoDocumento, NumeroDocumento, Correo, Celular, Documentos y VigenciaDias. ",
-            "Separe varios documentos con |."),
-          racafeFormFooter(
-            racafeButtonDownload("plantilla_masiva", "Descargar plantilla", icon = "file-excel", ns = ns),
-            racafeButton("procesar_masivo", "Crear y enviar solicitudes", icon = "paper-plane", ns = ns)
+          racafeForms::racafeInputFile("archivo_masivo", "Archivo Excel", accept = ".xlsx",
+                                       max_size = .SOL_MAX_ARCHIVO,
+                                       help = "Máximo 100 solicitudes por archivo.", ns = ns),
+          p("Columnas: Nombre, TipoDocumento, NumeroDocumento, Correo, Celular, Documentos ",
+            "y VigenciaDias. ", "Separe varios documentos con |."),
+          racafeForms::racafeFormFooter(
+            racafeForms::racafeButtonDownload("plantilla_masiva", "Descargar plantilla",
+                                              icon = "file-excel", ns = ns),
+            racafeForms::racafeButton("procesar_masivo", "Crear y enviar solicitudes",
+                                      icon = "paper-plane", ns = ns)
           )
         )
       ),
-      column(width = 6, racafePanel("Resultado del envío", uiOutput(ns("resultado_masivo"))))
+      column(width = 6,
+             racafeForms::racafePanel("Resultado del envío", uiOutput(ns("resultado_masivo"))))
     )
   )
 }
 
+# Pestañas del módulo
 SolicitudesUI <- function(id) {
   ns <- NS(id)
   bs4Dash::tabsetPanel(
@@ -67,6 +86,7 @@ SolicitudesUI <- function(id) {
   )
 }
 
+# Enlace, código QR y correo de la solicitud creada
 .sol_compartir_ui <- function(resultado, ns) {
   if (is.null(resultado)) {
     return(tagList(
@@ -76,51 +96,57 @@ SolicitudesUI <- function(id) {
   }
   variante <- switch(resultado$estado_correo, ENVIADO = "success", ERROR = "danger", "warning")
   enviar <- if (!identical(resultado$estado_correo, "ENVIADO")) {
-    racafeButton("enviar_correo", "Enviar correo", icon = "paper-plane", ns = ns)
+    racafeForms::racafeButton("enviar_correo", "Enviar correo", icon = "paper-plane", ns = ns)
   }
-  racafeStack(
-    racafeInfoGrid(
-      racafeInfoItem("Solicitud", resultado$codigo),
-      racafeInfoItem("Vigencia", paste(resultado$vencimiento, "(hora de Colombia)"))
+  racafeForms::racafeStack(
+    racafeForms::racafeInfoGrid(
+      racafeForms::racafeInfoItem("Solicitud", resultado$codigo),
+      racafeForms::racafeInfoItem("Vigencia", paste(resultado$vencimiento, "(hora de Colombia)"))
     ),
-    racafeDetailSection(
+    racafeForms::racafeDetailSection(
       "Código QR",
-      tags$img(src = resultado$qr, alt = paste("QR", resultado$codigo), width = "180", height = "180"),
-      racafeActionBar(
+      tags$img(src = resultado$qr, alt = paste("QR", resultado$codigo), width = "180",
+               height = "180"),
+      racafeForms::racafeActionBar(
         left = tagList(
-          racafeCopyButton("copiar_qr", "Copiar QR", image = resultado$qr, notify = FALSE, ns = ns),
-          racafeButton("ampliar_qr", "Ampliar QR", icon = "expand", variant = "secondary", ns = ns)
+          racafeForms::racafeCopyButton("copiar_qr", "Copiar QR", image = resultado$qr,
+                                        notify = FALSE, ns = ns),
+          racafeForms::racafeButton("ampliar_qr", "Ampliar QR", icon = "expand",
+                                    variant = "secondary", ns = ns)
         )
       )
     ),
-    racafeDetailSection(
+    racafeForms::racafeDetailSection(
       "Enlace para compartir",
-      racafeInputReadOnly("enlace_solicitud", "Enlace", value = resultado$enlace,
-                          copyable = TRUE, multiline = FALSE, ns = ns, notify = FALSE)
+      racafeForms::racafeInputReadOnly("enlace_solicitud", "Enlace", value = resultado$enlace,
+                                       copyable = TRUE, multiline = FALSE, ns = ns, notify = FALSE)
     ),
-    racafeDetailSection(
+    racafeForms::racafeDetailSection(
       "Correo",
-      racafeStatusBadge(resultado$estado_correo, variant = variante),
+      racafeForms::racafeStatusBadge(resultado$estado_correo, variant = variante),
       p(resultado$correo_destino),
       p(resultado$detalle_correo),
-      racafeActionBar(
+      racafeForms::racafeActionBar(
         right = tagList(
-          racafeButton("ver_correo", "Previsualizar correo", icon = "envelope",
-                       variant = "secondary", ns = ns),
+          racafeForms::racafeButton("ver_correo", "Previsualizar correo", icon = "envelope",
+                                    variant = "secondary", ns = ns),
           enviar
         )
       )
     ),
-    racafeActionBar(
-      right = racafeButton("nueva_solicitud", "Nueva solicitud", icon = "plus",
-                           variant = "secondary", ns = ns)
+    racafeForms::racafeActionBar(
+      right = racafeForms::racafeButton("nueva_solicitud", "Nueva solicitud", icon = "plus",
+                                        variant = "secondary", ns = ns)
     ),
     spacing = "compact"
   )
 }
 
+## Server ----
+# Creación individual y masiva, y comunicación con el tercero
 SolicitudesServer <- function(id, usuario, recarga) {
   moduleServer(id, function(input, output, session) {
+    # Estado del módulo
     pendiente_individual <- reactiveVal(NULL)
     solicitud_activa <- reactiveVal(NULL)
     pendiente_masivo <- reactiveVal(NULL)
@@ -128,6 +154,7 @@ SolicitudesServer <- function(id, usuario, recarga) {
     enviando_correo <- reactiveVal(FALSE)
     loader_correo <- racafeShiny::racafeLoader(session, type = "enviar", text = "Enviando correo…")
 
+    # Registra como envío la copia del enlace o del código QR
     registrar_copia <- function(resultado_copia, tipo) {
       .sol_notificar_copia(session, resultado_copia, tipo)
       if (!isTRUE(resultado_copia$success) || is.null(solicitud_activa())) return(invisible(NULL))
@@ -136,20 +163,25 @@ SolicitudesServer <- function(id, usuario, recarga) {
         solicitud_activa(resultado)
         recarga(recarga() + 1L)
       }, error = function(e) {
-        racafeNotify(session, "Copia realizada sin registro", conditionMessage(e), type = "warning")
+        racafeForms::racafeNotify(session, "Copia realizada sin registro", conditionMessage(e),
+                                  type = "warning")
       })
       invisible(NULL)
     }
 
+    # Mantiene los requisitos al día sin perder la selección
     observeEvent(recarga(), {
       opciones <- .sol_requisitos_disponibles()
       seleccion <- intersect(input$documentos %||% character(), unname(opciones))
       if (!length(seleccion)) seleccion <- unname(opciones)
-      racafeUpdateSelect(session, "documentos", choices = opciones, selected = seleccion)
+      racafeForms::racafeUpdateSelect(session, "documentos", choices = opciones,
+                                      selected = seleccion)
     }, ignoreInit = FALSE)
 
+    # Panel de la solicitud activa
     output$compartir_individual <- renderUI(.sol_compartir_ui(solicitud_activa(), session$ns))
 
+    # Copia del código QR y del enlace
     observeEvent(input$copiar_qr_copy_result, {
       registrar_copia(input$copiar_qr_copy_result, "qr")
     }, ignoreInit = TRUE)
@@ -162,20 +194,23 @@ SolicitudesServer <- function(id, usuario, recarga) {
       registrar_copia(input$enlace_solicitud_copy_copy_result, "enlace")
     }, ignoreInit = TRUE)
 
+    # Limpieza del formulario para otra solicitud
     observeEvent(input$nueva_solicitud, {
-      racafeResetForm(session, "solicitud_individual", clear = FALSE)
+      racafeForms::racafeResetForm(session, "solicitud_individual", clear = FALSE)
       pendiente_individual(NULL)
       solicitud_activa(NULL)
-      racafeNotify(session, "Formulario limpio", "Puede crear una nueva solicitud.", type = "success")
+      racafeForms::racafeNotify(session, "Formulario limpio", "Puede crear una nueva solicitud.",
+                                type = "success")
     })
 
+    # Validación y confirmación de la solicitud individual
     observeEvent(input$crear_solicitud, {
       datos <- .sol_datos_individuales(input)
       cond <- .sol_validar(datos)
       if (any(cond)) return(.sol_mostrar_errores(cond))
       existente <- .sol_solicitud_nit_existente(datos)
       if (!is.null(existente)) {
-        racafeNotify(
+        racafeForms::racafeNotify(
           session, "Solicitud existente",
           sprintf("El NIT %s ya tiene la solicitud %s.", datos$numero_documento,
                   existente$CodigoSolicitud[1L]),
@@ -184,36 +219,42 @@ SolicitudesServer <- function(id, usuario, recarga) {
         return(invisible(NULL))
       }
       pendiente_individual(datos)
-      racafeConfirm(session, "confirmar_creacion", "Crear solicitud",
-                    paste("Se creará la solicitud para", datos$nombre),
-                    confirm_label = "Crear", ns = session$ns)
+      racafeForms::racafeConfirm(session, "confirmar_creacion", "Crear solicitud",
+                                 paste("Se creará la solicitud para", datos$nombre),
+                                 confirm_label = "Crear", ns = session$ns)
     })
 
+    # Creación confirmada
     observeEvent(input$confirmar_creacion, {
-      if (!isTRUE(input$confirmar_creacion) || is.null(pendiente_individual())) return(invisible(NULL))
+      if (!isTRUE(input$confirmar_creacion) || is.null(pendiente_individual())) {
+        return(invisible(NULL))
+      }
       datos <- pendiente_individual()
       pendiente_individual(NULL)
       tryCatch({
         solicitud_activa(.sol_crear(datos, usuario()))
         recarga(recarga() + 1L)
-        racafeNotify(
+        racafeForms::racafeNotify(
           session, "Solicitud registrada",
           "La solicitud fue creada correctamente y está disponible para ser enviada al tercero.",
           type = "success"
         )
       }, error = function(e) {
-        racafeNotify(session, "No fue posible crear la solicitud", conditionMessage(e), type = "error")
+        racafeForms::racafeNotify(session, "No fue posible crear la solicitud", conditionMessage(e),
+                                  type = "error")
       })
     }, ignoreInit = TRUE)
 
+    # Confirmación previa al envío del correo
     observeEvent(input$enviar_correo, {
       resultado <- solicitud_activa()
       req(resultado)
-      racafeConfirm(session, "confirmar_envio", "Enviar correo",
-                    paste("Se enviará el correo a", resultado$correo_destino),
-                    confirm_label = "Enviar", ns = session$ns)
+      racafeForms::racafeConfirm(session, "confirmar_envio", "Enviar correo",
+                                 paste("Se enviará el correo a", resultado$correo_destino),
+                                 confirm_label = "Enviar", ns = session$ns)
     })
 
+    # Envío confirmado, protegido contra doble clic
     observeEvent(input$confirmar_envio, {
       if (!isTRUE(input$confirmar_envio) || is.null(solicitud_activa()) || enviando_correo()) {
         return(invisible(NULL))
@@ -225,40 +266,45 @@ SolicitudesServer <- function(id, usuario, recarga) {
         solicitud_activa(resultado)
         recarga(recarga() + 1L)
         tipo <- if (identical(resultado$estado_correo, "ENVIADO")) "success" else "warning"
-        racafeNotify(session, "Resultado del envío", resultado$detalle_correo, type = tipo)
+        racafeForms::racafeNotify(session, "Resultado del envío", resultado$detalle_correo,
+                                  type = tipo)
       }, error = function(e) {
-        racafeNotify(session, "No fue posible enviar el correo", conditionMessage(e), type = "error")
+        racafeForms::racafeNotify(session, "No fue posible enviar el correo", conditionMessage(e),
+                                  type = "error")
       }, finally = {
         enviando_correo(FALSE)
         loader_correo$hide()
       })
     }, ignoreInit = TRUE)
 
+    # Código QR ampliado
     observeEvent(input$ampliar_qr, {
       resultado <- solicitud_activa()
       req(resultado)
-      showModal(racafeModal(
+      showModal(racafeForms::racafeModal(
         tags$div(align = "center", tags$img(src = resultado$qr, alt = paste("QR", resultado$codigo),
                                            width = "500", height = "500")),
         title = paste("Código QR", resultado$codigo), size = "subventana3",
-        footer = racafeModalFooter(
+        footer = racafeForms::racafeModalFooter(
           modalButton("Cerrar"),
-          racafeCopyButton("copiar_qr_modal", "Copiar QR", image = resultado$qr,
-                           notify = FALSE, ns = session$ns)
+          racafeForms::racafeCopyButton("copiar_qr_modal", "Copiar QR", image = resultado$qr,
+                                        notify = FALSE, ns = session$ns)
         )
       ))
     })
 
+    # Vista previa aislada del correo
     observeEvent(input$ver_correo, {
       resultado <- solicitud_activa()
       req(resultado)
-      showModal(racafeModal(
+      showModal(racafeForms::racafeModal(
         tags$iframe(srcdoc = resultado$correo$html, title = "Vista previa del correo",
                     width = "100%", height = "600", sandbox = ""),
         title = resultado$correo$asunto, size = "ventana"
       ))
     })
 
+    # Plantilla de Excel para la carga masiva
     output$plantilla_masiva <- downloadHandler(
       filename = function() "plantilla_solicitudes_masivas.xlsx",
       content = function(file) {
@@ -271,18 +317,21 @@ SolicitudesServer <- function(id, usuario, recarga) {
       }
     )
 
+    # Lectura del archivo y confirmación del lote
     observeEvent(input$procesar_masivo, {
       tryCatch({
         datos <- .sol_leer_masivas(input$archivo_masivo)
         pendiente_masivo(datos)
-        racafeConfirm(session, "confirmar_masivo", "Crear solicitudes masivas",
-                      paste("Se crearán y enviarán", nrow(datos), "solicitudes."),
-                      confirm_label = "Crear y enviar", ns = session$ns)
+        racafeForms::racafeConfirm(session, "confirmar_masivo", "Crear solicitudes masivas",
+                                   paste("Se crearán y enviarán", nrow(datos), "solicitudes."),
+                                   confirm_label = "Crear y enviar", ns = session$ns)
       }, error = function(e) {
-        racafeNotify(session, "No fue posible leer el archivo", conditionMessage(e), type = "error")
+        racafeForms::racafeNotify(session, "No fue posible leer el archivo", conditionMessage(e),
+                                  type = "error")
       })
     })
 
+    # Procesa cada fila por separado; un error no detiene el lote
     observeEvent(input$confirmar_masivo, {
       if (!isTRUE(input$confirmar_masivo) || is.null(pendiente_masivo())) return(invisible(NULL))
       datos <- pendiente_masivo()
@@ -291,7 +340,8 @@ SolicitudesServer <- function(id, usuario, recarga) {
         fila <- .sol_fila_masiva(datos, i)
         cond <- .sol_validar(fila)
         if (any(cond)) {
-          return(list(fila = i, estado = "ERROR", detalle = paste(names(cond)[cond], collapse = "; ")))
+          return(list(fila = i, estado = "ERROR",
+                      detalle = paste(names(cond)[cond], collapse = "; ")))
         }
         tryCatch({
           resultado <- .sol_enviar(.sol_crear(fila, usuario()), usuario())
@@ -304,21 +354,20 @@ SolicitudesServer <- function(id, usuario, recarga) {
       recarga(recarga() + 1L)
     }, ignoreInit = TRUE)
 
+    # Resumen del lote y detalle de errores
     output$resultado_masivo <- renderUI({
       resultados <- resultado_masivo()
       if (is.null(resultados)) return(p("Cargue el archivo para crear y enviar las solicitudes."))
       estados <- vapply(resultados, `[[`, character(1), "estado")
       errores <- resultados[estados == "ERROR"]
-      tagList(
-        racafeInfoGrid(
-          racafeInfoItem("Procesadas", length(resultados)),
-          racafeInfoItem("Correos enviados", sum(estados == "ENVIADO")),
-          racafeInfoItem("Con error", sum(estados == "ERROR"))
-        ),
-        if (length(errores)) tags$ul(lapply(errores, function(x) {
-          tags$li(paste("Fila", x$fila, "·", x$detalle))
-        }))
-      )
+      tagList(racafeForms::racafeInfoGrid(
+                racafeForms::racafeInfoItem("Procesadas", length(resultados)),
+                racafeForms::racafeInfoItem("Correos enviados", sum(estados == "ENVIADO")),
+                racafeForms::racafeInfoItem("Con error", sum(estados == "ERROR"))
+              ),
+              if (length(errores)) tags$ul(lapply(errores, function(x) {
+                tags$li(paste("Fila", x$fila, "·", x$detalle))
+              })))
     })
   })
 }

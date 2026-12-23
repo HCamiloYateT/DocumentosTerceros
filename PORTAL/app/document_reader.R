@@ -1,43 +1,51 @@
 # Lectura documental y persistencia del expediente ----
+# Argumentos y dependencias del proceso
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 3L) stop("Uso: document_reader.R SOLICITUD REQUISITO PDF", call. = FALSE)
 
 required <- c("dplyr", "digest", "jsonlite", "openxlsx", "pdftools", "stringr", "tibble")
 missing <- required[!vapply(required, requireNamespace, logical(1), quietly = TRUE)]
-if (length(missing)) stop("Instale las dependencias R: ", paste(missing, collapse = ", "), call. = FALSE)
+if (length(missing)) {
+  stop("Instale las dependencias R: ", paste(missing, collapse = ", "), call. = FALSE)
+}
 
+# Reutiliza la persistencia de la aplicación Shiny
 script_arg <- grep("^--file=", commandArgs(), value = TRUE)
 script_path <- normalizePath(sub("^--file=", "", script_arg[[1L]]), winslash = "/", mustWork = TRUE)
-.ruta_app <- normalizePath(file.path(dirname(script_path), "..", "..", "APP"), winslash = "/", mustWork = TRUE)
+.ruta_app <- normalizePath(file.path(dirname(script_path), "..", "..", "APP"), winslash = "/",
+                           mustWork = TRUE)
 
 source(file.path(.ruta_app, "misc", "config", "00_config.R"), local = FALSE)
 source(file.path(.ruta_app, "misc", "datos", "00_contratos.R"), local = FALSE)
 source(file.path(.ruta_app, "misc", "datos", "01_persistencia.R"), local = FALSE)
 source(file.path(.ruta_app, "misc", "datos", "02_comunicaciones.R"), local = FALSE)
 
+# Datos de la carga
 codigo_solicitud <- trimws(toupper(args[[1L]]))
 codigo_requisito <- trimws(toupper(args[[2L]]))
 pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
 
+# Columnas del resumen de administradores
 .columnas_admin <- function() {
   c("tipo_id_codigo", "num_id", "tipo_admin_codigo", "tipo_admin_desc", "primer_apellido",
     "segundo_apellido", "primer_nombre", "segundo_nombre", "razon_social", "porcentaje",
     "id_administrador")
 }
 
+# Fila de un administrador con la estructura común de RUT y CERL
 .admin_row <- function(tipo_id, numero, codigo, descripcion, pa = "", sa = "", pn = "", sn = "",
                        razon_social = NA_character_) {
-  data.frame(
-    tipo_id_codigo = tipo_id, num_id = numero, tipo_admin_codigo = as.integer(codigo),
-    tipo_admin_desc = descripcion, primer_apellido = pa, segundo_apellido = sa,
-    primer_nombre = pn, segundo_nombre = sn, razon_social = razon_social,
-    porcentaje = NA_real_, id_administrador = NA_character_, stringsAsFactors = FALSE
-  )
+  data.frame(tipo_id_codigo = tipo_id, num_id = numero, tipo_admin_codigo = as.integer(codigo),
+             tipo_admin_desc = descripcion, primer_apellido = pa, segundo_apellido = sa,
+             primer_nombre = pn, segundo_nombre = sn, razon_social = razon_social,
+             porcentaje = NA_real_, id_administrador = NA_character_, stringsAsFactors = FALSE)
 }
 
 # RUT DIAN: conserva la estrategia anterior basada en pdftotext -layout ----
+# Mayúsculas sin tildes para comparar etiquetas
 .rut_norm <- function(x) toupper(iconv(x, from = "UTF-8", to = "ASCII//TRANSLIT"))
 
+# Separa apellidos y nombres por columnas
 .rut_nombres <- function(linea) {
   tokens <- stringr::str_split(stringr::str_trim(toupper(linea)), "\\s{2,}")[[1L]]
   tokens <- stringr::str_trim(tokens[nzchar(stringr::str_trim(tokens))])
@@ -45,6 +53,7 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
   list(pa = valor(1L), sa = valor(2L), pn = valor(3L), sn = valor(4L))
 }
 
+# Número de documento sin el código de tipo
 .rut_numero <- function(linea, codigo) {
   matches <- stringr::str_extract_all(linea, "(?:\\d\\s+){3,}\\d|\\d{6,}")[[1L]]
   if (!length(matches)) return(NA_character_)
@@ -54,6 +63,7 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
   if (nchar(numero) < 4L) NA_character_ else numero
 }
 
+# Representantes legales de la sección 98 del RUT
 .leer_rut <- function(path) {
   paginas <- pdftools::pdf_text(path)
   if (!length(paginas) || all(!nzchar(trimws(paginas)))) stop("El RUT no contiene texto extraíble.")
@@ -72,7 +82,8 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
   filas <- list()
   for (i in which(stringr::str_detect(.rut_norm(lineas), "98\\.\\s*REPRESENTACI"))) {
     valor_98 <- if (i < length(lineas)) .rut_norm(lineas[[i + 1L]]) else ""
-    tipo <- names(tipos)[vapply(names(tipos), function(x) stringr::str_detect(valor_98, stringr::fixed(x)),
+    tipo <- names(tipos)[vapply(names(tipos),
+                                function(x) stringr::str_detect(valor_98, stringr::fixed(x)),
                                 logical(1))]
     if (!length(tipo)) next
     tipo <- tipo[[1L]]
@@ -81,7 +92,8 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
     limite <- min(i + 16L, length(lineas))
     for (j in seq.int(i + 2L, limite)) {
       etiqueta <- .rut_norm(lineas[[j]])
-      if (stringr::str_detect(etiqueta, "100\\.\\s*TIPO\\s*DE\\s*DOCUMENTO") && j < length(lineas)) {
+      if (stringr::str_detect(etiqueta, "100\\.\\s*TIPO\\s*DE\\s*DOCUMENTO") &&
+          j < length(lineas)) {
         valor <- .rut_norm(lineas[[j + 1L]])
         hallado <- names(documentos)[vapply(names(documentos), function(x) {
           stringr::str_detect(valor, stringr::fixed(x))
@@ -107,11 +119,13 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
 }
 
 # CERL: extracción regex del bloque NOMBRAMIENTOS ----
+# Mayúsculas sin tildes ni espacios repetidos
 .cerl_norm <- function(x) {
   x <- iconv(x, from = "UTF-8", to = "ASCII//TRANSLIT")
   stringr::str_trim(stringr::str_replace_all(toupper(x), "\\s+", " "))
 }
 
+# Código y descripción de cada cargo reconocido
 .cerl_cargo <- c(
   "REPRESENTANTE LEGAL SUPLENTE" = "2|Representante Legal Suplente",
   "REPRESENTANTE LEGAL" = "1|Representante Legal", "GERENTE SUPLENTE" = "4|Gerente Suplente",
@@ -129,6 +143,7 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
   "SOCIO ACCIONISTA" = "11|Socio Accionista", "BENEFICIARIO FINAL" = "13|Beneficiario Final"
 )
 
+# Nombre y documento contenidos en una línea
 .cerl_persona <- function(linea) {
   patron <- paste0("^([A-Z][A-Z ]+?)\\s+(C\\.C\\.|C\\.E\\.|NIT|PPT|PEP|RC\\b|TI\\b|CD\\b|PA\\b)",
                    "\\.?\\s*(?:N[Oo]\\.?\\s*)?(\\d[\\d.]*)")
@@ -138,18 +153,22 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
        numero = sub("^0+", "", gsub("\\D", "", match[1L, 4L])))
 }
 
+# Separa nombres según el orden que usa la cámara de comercio
 .cerl_nombres <- function(nombre, orden = "AP_NOM") {
   partes <- stringr::str_split(stringr::str_trim(nombre), "\\s+")[[1L]]
   n <- length(partes)
   if (n == 1L) return(list(pa = partes[[1L]], sa = "", pn = "", sn = ""))
   if (orden == "NOM_AP") {
     return(list(pa = partes[[max(2L, n - 1L)]], sa = if (n > 2L) partes[[n]] else "",
-                pn = partes[[1L]], sn = if (n > 3L) paste(partes[2L:(n - 2L)], collapse = " ") else ""))
+                pn = partes[[1L]],
+                sn = if (n > 3L) paste(partes[2L:(n - 2L)], collapse = " ") else ""))
   }
   list(pa = partes[[1L]], sa = if (n > 2L) partes[[2L]] else "",
-       pn = partes[[if (n > 2L) 3L else 2L]], sn = if (n > 3L) paste(partes[4L:n], collapse = " ") else "")
+       pn = partes[[if (n > 2L) 3L else 2L]],
+       sn = if (n > 3L) paste(partes[4L:n], collapse = " ") else "")
 }
 
+# Administradores de la sección de nombramientos
 .leer_cerl <- function(path) {
   texto <- paste(pdftools::pdf_text(path), collapse = "\n")
   if (!nzchar(trimws(texto))) stop("El CERL no contiene texto extraíble.")
@@ -161,7 +180,8 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
   fin <- stringr::str_locate(toupper(bloque), "RECURSOS CONTRA LOS ACTOS")[1L, "start"]
   if (!is.na(fin)) bloque <- substring(bloque, 1L, fin - 1L)
   lineas <- .cerl_norm(stringr::str_split(bloque, "\n")[[1L]])
-  camara <- if (stringr::str_detect(texto_norm, "CAMARA DE COMERCIO DEL HUILA|CASANARE")) "NOM_AP" else "AP_NOM"
+  nombre_primero <- stringr::str_detect(texto_norm, "CAMARA DE COMERCIO DEL HUILA|CASANARE")
+  camara <- if (nombre_primero) "NOM_AP" else "AP_NOM"
   cargo_actual <- NULL
   cargo_seccion <- NULL
   filas <- list()
@@ -210,6 +230,8 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
   dplyr::distinct(dplyr::bind_rows(filas), tipo_admin_codigo, num_id, .keep_all = TRUE)
 }
 
+# Ejecución ----
+# Extrae los datos e informa al portal los errores de lectura
 resultado <- tryCatch(
   if (identical(codigo_requisito, "DOC_RUT")) .leer_rut(pdf_path) else
     if (identical(codigo_requisito, "DOC_CERL")) .leer_cerl(pdf_path) else
@@ -220,6 +242,7 @@ resultado <- tryCatch(
   }
 )
 
+# Guarda el documento y los metadatos de la extracción
 ruta_version <- GuardarDocumentoSolicitud(
   codigo_solicitud, codigo_requisito, pdf_path, resultado, "TERCERO"
 )
@@ -227,12 +250,16 @@ metadata_path <- file.path(ruta_version, "extraccion.json")
 metadata_tmp <- tempfile(pattern = ".extraccion-", tmpdir = ruta_version, fileext = ".tmp")
 writeLines(
   jsonlite::toJSON(
-    list(administradores = nrow(resultado), extraido_en = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")),
+    list(administradores = nrow(resultado),
+         extraido_en = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")),
     auto_unbox = TRUE
   ),
   metadata_tmp,
   useBytes = TRUE
 )
-if (!file.rename(metadata_tmp, metadata_path)) stop("No fue posible guardar el resultado de extracción.")
+if (!file.rename(metadata_tmp, metadata_path)) {
+  stop("No fue posible guardar el resultado de extracción.")
+}
 cat("JSON\n", jsonlite::toJSON(list(message = "Documento leído y almacenado correctamente.",
-                                     administradores = nrow(resultado)), auto_unbox = TRUE), "\n", sep = "")
+                                    administradores = nrow(resultado)), auto_unbox = TRUE), "\n",
+    sep = "")
