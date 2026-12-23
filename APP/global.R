@@ -51,13 +51,17 @@ library("racafeMail")
 .ruta_app <- .resolver_ruta_app()
 # Recursos de Compartido fijados a una revisión para evitar cambios inesperados
 .url_compartido <- paste0("https://raw.githubusercontent.com/HCamiloYateT/Compartido/",
-                          "5ea18a8a52104d7937fea1ead95d0d9fd05f6c5a")
-.logo_url <- paste0(.url_compartido, "/img/logo2.png")
-.recursos_compartidos <- tagList(includeCSS(paste0(.url_compartido, "/Styles/style.css")),
-                                 includeCSS(paste0(.url_compartido, "/Styles/racafe-forms.css")),
-                                 includeScript(paste0(.url_compartido, "/Scripts/scripts")),
-                                 includeScript(paste0(.url_compartido, "/Scripts/clipboard.js")),
-                                 includeScript(paste0(.url_compartido, "/Scripts/forms.js")))
+                          "7aab178c47821fd72b019add63012521c69aeec1")
+.recursos_compartidos <- tagList(
+  # Activa interactions.js: tooltips, también con el nombre de cada opción del menú colapsado
+  tags$span(hidden = NA, `data-rf-interactions` = "true"),
+  racafeForms::racafeFormsDependencies(),
+  includeCSS(paste0(.url_compartido, "/Styles/style.css")),
+  includeCSS(paste0(.url_compartido, "/Styles/plantilla.css")),
+  lapply(c("clipboard.js", "forms.js", "interactions.js"), function(archivo) {
+    includeScript(paste0(.url_compartido, "/Scripts/", archivo))
+  })
+)
 
 # Fecha visible independiente del locale ----
 .meses_abrev <- c("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov",
@@ -69,9 +73,10 @@ format_fecha_es <- function(fecha = Sys.Date()) {
 }
 
 # Impresiones ----
-# Título y estado visibles en la interfaz
+# Título, estado y enlace del portal visibles en la interfaz
 tit_app <- "Gestión de Terceros"
 badge_estado <- "prototipo"
+url_portal <- "https://analitica.racafe.com/PortalAnalitica/"
 
 # Carga modular ----
 # Carga las carpetas en orden de dependencia y prepara el almacenamiento
