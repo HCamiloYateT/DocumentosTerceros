@@ -202,6 +202,8 @@
   const renderRequest = data => {
     requestData = data;
     $('request-code').textContent = data.codigo_solicitud;
+    $('header-request').textContent = data.codigo_solicitud;
+    $('header-user').textContent = data.tercero.nombre_razon_social;
     $('third-party-name').textContent = data.tercero.nombre_razon_social;
     $('third-party-id').textContent = `${data.tercero.tipo_identificacion} ${data.tercero.numero_identificacion}`;
     $('request-expiry').textContent = formatDate(data.vence_en);
@@ -715,6 +717,7 @@
       return;
     }
     $('request-reference').textContent = `Solicitud ${requestCode}`;
+    $('header-request').textContent = requestCode;
     if (localStorage.getItem(`documentos:finalizada:${requestCode}`) === '1') {
       showCompletion();
       return;
