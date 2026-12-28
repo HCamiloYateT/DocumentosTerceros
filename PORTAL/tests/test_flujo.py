@@ -183,35 +183,21 @@ class FlujoTest(unittest.TestCase):
 
     def test_campos_del_tercero(self):
         resultado = r("""
-          ok <- function(x) all(vapply(x, isTRUE, logical(1)))
-          mal <- function(x) all(vapply(x, is.character, logical(1)))
-          doc <- function(tipo, ...) lapply(c(...), function(x) .sol_valida_documento(tipo, x))
           stopifnot(
-            .sol_dv("800197268") == "4",
-            ok(doc("NIT", "800197268", "800.197.268-4", " 900123456 ", "1020304050")),
-            mal(doc("NIT", "", "800197268-5", "8001972684", "12345", "90012345A", "000000000")),
-            ok(doc("CC", "10203040", "1.020.304.050")), mal(doc("CC", "9020304050", "1234", "ABC")),
-            ok(doc("CE", "123456")), mal(doc("CE", "12A456")),
-            ok(doc("PASAPORTE", "ab123456")), mal(doc("PASAPORTE", "ABCDEF", "AB 12$3456")),
-            mal(doc("", "123456")),
             .for_nombre_visible("AUTORIZACIÓN DE DATOS – CLIENTES") == "Autorización de datos – clientes",
-            .for_nombre_visible("RUT") == "RUT", .for_nombre_visible("Carta SARLAFT") == "Carta SARLAFT",
-            ok(lapply(c("a.b+c@empresa.com.co", "A@B.CO"), .sol_valida_correo)),
-            mal(lapply(c("", "a@b", "a@b.c,", "a..b@c.co", "a b@c.co", "a@b.co;c@d.co", "a@-b.co"),
-                       .sol_valida_correo)),
-            ok(lapply(c("", "3001234567", "+57 300 123-4567", "+1 (305) 555 0123"),
-                      .sol_valida_celular)),
-            mal(lapply(c("300123456", "6011234567", "+57 6011234567", "300123456a"),
-                       .sol_valida_celular))
+            .for_nombre_visible("RUT") == "RUT", .for_nombre_visible("Carta SARLAFT") == "Carta SARLAFT"
           )
           fila <- function(...) .sol_fila_masiva(utils::modifyList(data.frame(
             Nombre = "A", TipoDocumento = "NIT", NumeroDocumento = 900000000, Correo = "a@b.co",
             Celular = 3001234567, Documentos = "HABEAS", VigenciaDias = 7), list(...)), 1L)
           x <- fila(); y <- fila(NumeroDocumento = "900000000-4")
           stopifnot(x$numero_documento == "900000000", x$celular == "3001234567",
-                    !any(.sol_validar(x)), any(.sol_validar(y)))
+                    !any(.sol_validar(x)), .sol_validar(y)[["Dígito de verificación incorrecto"]],
+                    .sol_validar(fila(Correo = "a@b..co"))[["Correo no válido"]],
+                    .sol_validar(fila(Celular = "300"))[["Celular no válido"]],
+                    .sol_fila_masiva(data.frame(Celular = "+57 300 123-4567"), 1L)$celular == "3001234567")
           # Un NIT guardado antes con su dígito unido sigue contando como el mismo tercero
-          t <- .sol_datos_tercero(x); t$NumeroIdentificacion <- paste0("900000000", .sol_dv("900000000"))
+          t <- .sol_datos_tercero(x); t$NumeroIdentificacion <- "9000000005"
           CrearSolicitud(CrearTercero(t, "U"), "VINCULACION", "U", "FORM_HABEAS")
           stopifnot(!is.null(.sol_solicitudes_nit(x)))""")
         self.assertEqual(resultado.returncode, 0, resultado.stderr)

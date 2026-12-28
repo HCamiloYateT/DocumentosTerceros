@@ -104,9 +104,10 @@
     racafeForms::racafeActionBar(
       left = tagList(
         racafeForms::racafeCopyButton("inicio_copiar_enlace", "Copiar enlace",
-                                      text = resultado$enlace, notify = FALSE, ns = ns),
+                                      text = resultado$enlace, notify = "Enlace copiado",
+                                      ns = ns),
         racafeForms::racafeCopyButton("inicio_copiar_qr", "Copiar QR", image = resultado$qr,
-                                      notify = FALSE, ns = ns)
+                                      notify = "Código QR copiado", ns = ns)
       ),
       right = racafeForms::racafeButton("inicio_enviar_correo", "Enviar correo",
                                         icon = "paper-plane", ns = ns)

@@ -45,7 +45,6 @@ InicioServer <- function(id, recarga, usuario, grupo) {
   moduleServer(id, function(input, output, session) {
     # Estado del módulo
     solicitud_modal <- reactiveVal(NULL)
-    enviando_correo <- reactiveVal(FALSE)
     filtro <- reactiveVal("CREADAS")
     loader_correo <- racafeShiny::racafeLoader(session, type = "enviar", text = "Enviando correo…")
 
@@ -124,7 +123,6 @@ InicioServer <- function(id, recarga, usuario, grupo) {
 
     # Registra como envío la copia del enlace o del código QR
     registrar_copia <- function(resultado_copia, tipo) {
-      .sol_notificar_copia(session, resultado_copia, tipo)
       if (!isTRUE(resultado_copia$success) || is.null(solicitud_modal())) return(invisible(NULL))
       tryCatch({
         resultado <- .inicio_resultado_compartir(solicitud_modal())
@@ -146,35 +144,21 @@ InicioServer <- function(id, recarga, usuario, grupo) {
       registrar_copia(input$inicio_copiar_qr_copy_result, "qr")
     }, ignoreInit = TRUE)
 
-    # Confirmación previa al envío del correo
+    # Envío confirmado del correo
+    enviar <- racafeForms::racafeConfirmAction("inicio_confirmar_envio", function(solicitud) {
+      loader_correo$show()
+      on.exit(loader_correo$hide())
+      resultado <- .sol_enviar(solicitud, usuario())
+      recarga(recarga() + 1L)
+      tipo <- if (identical(resultado$estado_correo, "ENVIADO")) "success" else "warning"
+      racafeForms::racafeNotify(session, "Resultado del envío", resultado$detalle_correo,
+                                type = tipo)
+    }, "No fue posible enviar el correo", session)
+
     observeEvent(input$inicio_enviar_correo, {
       resultado <- .inicio_resultado_compartir(solicitud_modal())
-      racafeForms::racafeConfirm(session, "inicio_confirmar_envio", "Enviar correo",
-                                 paste("Se enviará el correo a", resultado$correo_destino),
-                                 confirm_label = "Enviar", ns = session$ns)
+      enviar(resultado, "Enviar correo", paste("Se enviará el correo a", resultado$correo_destino),
+             confirm_label = "Enviar")
     })
-
-    # Envío confirmado, protegido contra doble clic
-    observeEvent(input$inicio_confirmar_envio, {
-      if (!isTRUE(input$inicio_confirmar_envio) || is.null(solicitud_modal()) ||
-          enviando_correo()) {
-        return(invisible(NULL))
-      }
-      enviando_correo(TRUE)
-      loader_correo$show()
-      tryCatch({
-        resultado <- .sol_enviar(.inicio_resultado_compartir(solicitud_modal()), usuario())
-        recarga(recarga() + 1L)
-        tipo <- if (identical(resultado$estado_correo, "ENVIADO")) "success" else "warning"
-        racafeForms::racafeNotify(session, "Resultado del envío", resultado$detalle_correo,
-                                  type = tipo)
-      }, error = function(e) {
-        racafeForms::racafeNotify(session, "No fue posible enviar el correo", conditionMessage(e),
-                                  type = "error")
-      }, finally = {
-        enviando_correo(FALSE)
-        loader_correo$hide()
-      })
-    }, ignoreInit = TRUE)
   })
 }
