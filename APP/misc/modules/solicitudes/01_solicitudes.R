@@ -224,20 +224,17 @@ SolicitudesServer <- function(id, usuario, recarga) {
       datos <- .sol_datos_individuales(input)
       cond <- .sol_validar(datos)
       if (any(cond)) return(.sol_mostrar_errores(cond))
-      existente <- .sol_solicitud_nit_existente(datos)
-      if (!is.null(existente)) {
-        racafeForms::racafeNotify(
-          session, "Solicitud existente",
-          sprintf("El NIT %s ya tiene la solicitud %s.", datos$numero_documento,
-                  existente$CodigoSolicitud[1L]),
-          type = "warning"
-        )
-        return(invisible(NULL))
-      }
+      # Un NIT con solicitudes exige una confirmación con advertencia
+      existentes <- .sol_solicitudes_nit(datos)
+      datos$repetir_nit <- !is.null(existentes)
       pendiente_individual(datos)
-      racafeForms::racafeConfirm(session, "confirmar_creacion", "Crear solicitud",
-                                 paste("Se creará la solicitud para", datos$nombre),
-                                 confirm_label = "Crear", ns = session$ns)
+      racafeForms::racafeConfirm(
+        session, "confirmar_creacion",
+        if (datos$repetir_nit) "El NIT ya tiene solicitudes" else "Crear solicitud",
+        if (datos$repetir_nit) .sol_aviso_nit(datos, existentes)
+        else paste("Se creará la solicitud para", datos$nombre),
+        confirm_label = if (datos$repetir_nit) "Crear otra" else "Crear", ns = session$ns
+      )
     })
 
     # Creación confirmada
@@ -336,11 +333,18 @@ SolicitudesServer <- function(id, usuario, recarga) {
     # Lectura del archivo y confirmación del lote
     observeEvent(input$procesar_masivo, {
       tryCatch({
-        datos <- .sol_leer_masivas(input$archivo_masivo)
-        pendiente_masivo(datos)
-        racafeForms::racafeConfirm(session, "confirmar_masivo", "Crear solicitudes masivas",
-                                   paste("Se crearán y enviarán", nrow(datos), "solicitudes."),
-                                   confirm_label = "Crear y enviar", ns = session$ns)
+        lote <- .sol_marcar_nit_repetidos(.sol_leer_masivas(input$archivo_masivo))
+        pendiente_masivo(lote$datos)
+        aviso <- if (length(lote$repetidos)) {
+          paste0(" Estos NIT ya tienen solicitudes y recibirán otra: ",
+                 paste(lote$repetidos, collapse = ", "),
+                 ". El código de acceso llegará al correo ya registrado de cada uno.")
+        }
+        racafeForms::racafeConfirm(
+          session, "confirmar_masivo", "Crear solicitudes masivas",
+          paste0("Se crearán y enviarán ", nrow(lote$datos), " solicitudes.", aviso),
+          confirm_label = "Crear y enviar", ns = session$ns
+        )
       }, error = function(e) {
         racafeForms::racafeNotify(session, "No fue posible leer el archivo", conditionMessage(e),
                                   type = "error")

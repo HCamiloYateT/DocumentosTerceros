@@ -211,7 +211,27 @@ class FlujoTest(unittest.TestCase):
           # Un NIT guardado antes con su dígito unido sigue contando como el mismo tercero
           t <- .sol_datos_tercero(x); t$NumeroIdentificacion <- paste0("900000000", .sol_dv("900000000"))
           CrearSolicitud(CrearTercero(t, "U"), "VINCULACION", "U", "FORM_HABEAS")
-          stopifnot(!is.null(.sol_solicitud_nit_existente(x)))""")
+          stopifnot(!is.null(.sol_solicitudes_nit(x)))""")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_nit_repetido_requiere_confirmacion(self):
+        resultado = r("""
+          ConstruirEnlaceSolicitud <- function(...) "https://x"
+          .sol_render_correo <- function(...) list(); .sol_qr_data_uri <- function(...) ""
+          filas <- data.frame(Nombre = "A", TipoDocumento = "NIT", Correo = "a@b.co",
+            NumeroDocumento = c("800197268", "800197268-4", "ABC", "900123456"),
+            Documentos = "HABEAS", VigenciaDias = 7)
+          x <- .sol_fila_masiva(filas, 1L)
+          falla <- function(datos) inherits(try(.sol_crear(datos, "U"), silent = TRUE), "try-error")
+          stopifnot(!falla(x), falla(x))
+          lote <- .sol_marcar_nit_repetidos(filas)
+          stopifnot(identical(lote$repetidos, "800197268"),
+                    identical(lote$datos$RepetirNIT, c(TRUE, FALSE, FALSE, FALSE)))
+          y <- .sol_fila_masiva(lote$datos, 1L); y$correo <- "otro@b.co"
+          aviso <- .sol_aviso_nit(y, .sol_solicitudes_nit(y))
+          stopifnot(grepl("ya registrado, a@b.co, y no a otro@b.co", aviso), !falla(y),
+                    falla(.sol_fila_masiva(lote$datos, 2L)), nrow(.sol_solicitudes_nit(y)) == 2L,
+                    sum(ListarTerceros()$NumeroIdentificacion == "800197268") == 1L)""")
         self.assertEqual(resultado.returncode, 0, resultado.stderr)
 
     def test_indice_anterior_sin_vigencia(self):

@@ -237,14 +237,15 @@
 
 # Crea tercero y solicitud, y prepara lo necesario para compartirla
 .sol_crear <- function(datos, usuario) {
-  existente <- .sol_solicitud_nit_existente(datos)
-  if (!is.null(existente)) {
-    stop("El NIT ", datos$numero_documento, " ya tiene la solicitud ",
-         existente$CodigoSolicitud[1L], ".", call. = FALSE)
+  # Otra persona pudo crear una solicitud para el NIT después de la confirmación
+  repetir_nit <- isTRUE(datos$repetir_nit)
+  if (!repetir_nit && !is.null(.sol_solicitudes_nit(datos))) {
+    stop("El NIT ", datos$numero_documento, " ya tiene solicitudes. ",
+         "Vuelva a intentarlo para confirmar.", call. = FALSE)
   }
   tercero <- CrearTercero(.sol_datos_tercero(datos), usuario)
   codigo <- CrearSolicitud(tercero, "VINCULACION", usuario, datos$documentos,
-                           datos$vigencias)
+                           datos$vigencias, repetir_nit = repetir_nit)
   enlace <- ConstruirEnlaceSolicitud(codigo)
   vencimiento <- .sol_formatear_vencimiento(
     as.POSIXct(Sys.time(), tz = "UTC") + as.difftime(datos$vigencia_dias, units = "days")
@@ -255,8 +256,8 @@
        detalle_correo = "El correo aún no se ha enviado.")
 }
 
-# Solicitud más reciente de un NIT ya registrado
-.sol_solicitud_nit_existente <- function(datos) {
+# Solicitudes de un NIT ya registrado, de la más reciente a la más antigua
+.sol_solicitudes_nit <- function(datos) {
   if (!identical(datos$tipo_documento, "NIT")) return(NULL)
   # Antes el dígito de verificación podía quedar unido al número
   numero <- paste0(datos$numero_documento, c("", .sol_dv(datos$numero_documento)))
@@ -269,7 +270,35 @@
   solicitudes <- ListarSolicitudes()
   existentes <- solicitudes[solicitudes$CodigoTercero %in% codigos, , drop = FALSE]
   if (!nrow(existentes)) return(NULL)
-  existentes[order(existentes$CreadoEn, decreasing = TRUE)[1L], , drop = FALSE]
+  existentes[order(existentes$CreadoEn, decreasing = TRUE), , drop = FALSE]
+}
+
+# Advertencia para confirmar otra solicitud del mismo NIT
+.sol_aviso_nit <- function(datos, existentes) {
+  terceros <- ListarTerceros()
+  correo <- terceros$CorreoContacto[terceros$TipoIdentificacion == "NIT" &
+                                      terceros$NumeroIdentificacion == datos$numero_documento]
+  # El portal envía el código de acceso al correo registrado, no al de la nueva solicitud
+  aviso_correo <- if (length(correo) && !identical(correo[1L], datos$correo)) {
+    sprintf(" El código de acceso llegará al correo ya registrado, %s, y no a %s.", correo[1L],
+            datos$correo)
+  }
+  cantidad <- nrow(existentes)
+  paste0("El NIT ", datos$numero_documento, " ya tiene ", cantidad,
+         if (cantidad == 1L) " solicitud: " else " solicitudes; la más reciente es ",
+         existentes$CodigoSolicitud[1L], ", creada el ",
+         format(existentes$CreadoEn[1L], "%d/%m/%Y", tz = "America/Bogota"), ".", aviso_correo,
+         " ¿Desea crear otra solicitud para ", datos$nombre, "?")
+}
+
+# Marca las filas cuyo NIT ya tiene solicitudes; una fila repetida en el archivo no se marca
+.sol_marcar_nit_repetidos <- function(datos) {
+  filas <- lapply(seq_len(nrow(datos)), function(i) .sol_fila_masiva(datos, i))
+  numeros <- vapply(filas, `[[`, character(1), "numero_documento")
+  datos$RepetirNIT <- !duplicated(numeros) & vapply(filas, function(fila) {
+    !any(.sol_validar(fila)) && !is.null(.sol_solicitudes_nit(fila))
+  }, logical(1))
+  list(datos = datos, repetidos = numeros[datos$RepetirNIT])
 }
 
 # Envía el correo y registra el resultado, incluso si falla
@@ -381,7 +410,8 @@
        numero_documento = documento$numero, digito_verificacion = documento$dv,
        correo = tolower(.sol_texto(datos$Correo[i])),
        celular = .sol_celular(datos[["Celular"]][i]),
-       documentos = documentos, vigencias = vigencias, vigencia_dias = vigencia)
+       documentos = documentos, vigencias = vigencias, vigencia_dias = vigencia,
+       repetir_nit = isTRUE(datos$RepetirNIT[i]))
 }
 
 # Notifica cada condición incumplida

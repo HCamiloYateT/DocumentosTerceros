@@ -193,9 +193,10 @@ CrearTercero <- function(datos, usuario) {
 
 # Crea el expediente y sus índices; un error elimina la carpeta incompleta
 # vigencias: días máximos desde la expedición, con el código del requisito como nombre
+# repetir_nit: TRUE solo si el usuario confirmó crear otra solicitud para el mismo NIT
 CrearSolicitud <- function(codigo_tercero, tipo_proceso, usuario,
                            requisitos = ListarRequisitosDisponibles()$CodigoRequisito,
-                           vigencias = integer()) {
+                           vigencias = integer(), repetir_nit = FALSE) {
   codigo_tercero <- .ValidarCodigoRuta(codigo_tercero, "código de tercero")
   if (!tipo_proceso %in% c("VINCULACION", "ACTUALIZACION")) {
     stop("Tipo de proceso no válido.", call. = FALSE)
@@ -208,7 +209,7 @@ CrearSolicitud <- function(codigo_tercero, tipo_proceso, usuario,
     solicitudes <- ListarSolicitudes()
     tercero <- terceros[match(codigo_tercero, terceros$CodigoTercero), ]
     existente <- solicitudes[solicitudes$CodigoTercero == codigo_tercero, , drop = FALSE]
-    if (tercero$TipoIdentificacion == "NIT" && nrow(existente)) {
+    if (tercero$TipoIdentificacion == "NIT" && nrow(existente) && !repetir_nit) {
       stop("El NIT ", tercero$NumeroIdentificacion, " ya tiene la solicitud ",
            existente$CodigoSolicitud[1L], ". No se creó una nueva solicitud.", call. = FALSE)
     }
