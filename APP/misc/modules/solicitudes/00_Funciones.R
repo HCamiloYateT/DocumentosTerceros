@@ -180,15 +180,23 @@
       ),
       list(tipo = "lista", titulo = "Documentos requeridos:",
            items = .sol_nombres_documentos(datos$documentos, datos$vigencias)),
-      list(tipo = "parrafo", texto = "Ingrese a la solicitud mediante el siguiente enlace:"),
+      # Mismos pasos y nombres de botones que muestra el portal
+      list(tipo = "lista", titulo = "Cómo ingresar:",
+           items = c(
+             "Abra la solicitud con el botón de este correo.",
+             paste0("En la página, pulse «Enviar código». Recibirá otro correo en ", datos$correo,
+                    " con un código de seis dígitos."),
+             paste("Escriba ese código en la página para ver y enviar los documentos. Si vence,",
+                   "pulse «Reenviar código».")
+           )),
       list(tipo = "boton", etiqueta = "Abrir solicitud de documentación", enlace = enlace),
       list(tipo = "destacado",
            texto = paste("Vigencia del enlace:", vencimiento, "(hora de Colombia).")),
       list(
         tipo = "parrafo",
         texto = paste(
-          "El enlace es personal y no debe compartirse. Podrá solicitarse un código de",
-          "verificación enviado al correo registrado."
+          "Pedimos el código para confirmar que solo usted accede a su información.",
+          "El enlace y el código son personales; no los comparta."
         )
       ),
       list(tipo = "parrafo", texto = "Cordialmente,")
