@@ -23,14 +23,6 @@
 # Entero de un valor capturado, faltante si no es un número
 .sol_entero <- function(x) suppressWarnings(as.integer(x %||% NA))
 
-# Dígito de verificación de un NIT según la DIAN
-.sol_dv <- function(nit) {
-  cifras <- rev(as.integer(strsplit(nit, "")[[1L]]))
-  pesos <- c(3L, 7L, 13L, 17L, 19L, 23L, 29L, 37L, 41L, 43L)[seq_along(cifras)]
-  residuo <- sum(cifras * pesos) %% 11L
-  as.character(if (residuo > 1L) 11L - residuo else residuo)
-}
-
 # Separa el número, sin puntos ni espacios, del dígito de verificación escrito tras un guion
 .sol_documento <- function(tipo, valor) {
   numero <- toupper(gsub("[[:space:].,]", "", .sol_texto(valor)))
@@ -44,41 +36,10 @@
   sub("^\\+?57(3[0-9]{9})$", "\\1", gsub("[[:space:]().-]", "", .sol_texto(valor)))
 }
 
-# Reglas de los campos: TRUE o el mensaje que ve el usuario
-.sol_valida_documento <- function(tipo, valor) {
-  documento <- .sol_documento(tipo, valor)
-  # Las cédulas de diez cifras empiezan por 1; el NIT de una persona natural es su cédula
-  patron <- switch(tipo, NIT = "^([1-9][0-9]{5,8}|1[0-9]{9})$",
-                   CC = "^([1-9][0-9]{4,7}|1[0-9]{9})$", CE = "^[1-9][0-9]{4,9}$",
-                   PASAPORTE = "^(?=.*[0-9])[A-Z0-9]{5,15}$", "^$")
-  if (!grepl(patron, documento$numero, perl = TRUE)) {
-    return(switch(tipo,
-                  NIT = "NIT no válido",
-                  CC = "Cédula no válida",
-                  CE = "Cédula de extranjería no válida",
-                  PASAPORTE = "Pasaporte no válido",
-                  "Tipo de documento no válido"))
-  }
-  if (nzchar(documento$dv) && documento$dv != .sol_dv(documento$numero)) {
-    return("Dígito de verificación incorrecto")
-  }
-  TRUE
-}
-
-.sol_valida_correo <- function(valor) {
-  patron <- "^[A-Z0-9_%+'-]+(\\.[A-Z0-9_%+'-]+)*@([A-Z0-9]([A-Z0-9-]*[A-Z0-9])?\\.)+[A-Z]{2,}$"
-  if (grepl(patron, toupper(.sol_texto(valor)))) return(TRUE)
-  "Correo no válido"
-}
-
-# El celular es opcional; uno de otro país debe llevar su indicativo
-.sol_valida_celular <- function(valor) {
-  celular <- .sol_celular(valor)
-  if (!nzchar(celular) || grepl("^(3[0-9]{9}|\\+(?!57)[1-9][0-9]{7,14})$", celular, perl = TRUE)) {
-    return(TRUE)
-  }
-  "Celular no válido"
-}
+# Reglas de formato de los campos del tercero
+.SOL_REGLAS <- list(numero_documento = racafeForms::racafeRuleDocument("tipo_documento"),
+                    correo = racafeForms::racafeRuleEmail(),
+                    celular = racafeForms::racafeRulePhone())
 
 # Tabla de requisitos: consecutivo, nombre, casilla para incluirlo y días de vigencia
 .sol_documentos_ui <- function(requisitos, input, ns) {
@@ -86,45 +47,25 @@
     nombre <- requisitos$NombreRequisito[i]
     id_doc <- paste0("doc_", requisitos$CodigoRequisito[i])
     id_vig <- paste0("vig_", requisitos$CodigoRequisito[i])
-    # Alto fijo: la fila no cambia cuando el campo de días se oculta o no aplica
-    tags$tr(
-      style = "height: 44px;",
-      tags$td(class = "align-middle border-0 text-center", i),
-      tags$td(class = "align-middle border-0", nombre),
-      tags$td(class = "align-middle border-0 text-center",
-              racafeForms::racafeInputCheckbox(id_doc,
-                                               tags$span(class = "sr-only", "Incluir", nombre),
-                                               value = input[[id_doc]] %||% TRUE, ns = ns)),
-      tags$td(
-        class = "align-middle border-0",
-        if (requisitos$TipoRequisito[i] == "DOCUMENTO") {
-          conditionalPanel(
-            sprintf("input['%s']", id_doc), ns = ns,
-            racafeForms::racafeInputNumeric(id_vig, paste("Vigencia en días de", nombre),
-                                            value = input[[id_vig]] %||% .SOL_VIGENCIA_DOCUMENTO,
-                                            format = "integer", min = 0,
-                                            max = .SOL_MAX_VIGENCIA_DOCUMENTO, ns = ns)
-          )
-        } else tags$div(class = "text-right", "No aplica")
-      )
+    list(
+      nombre,
+      racafeForms::racafeInputCheckbox(id_doc, paste("Incluir", nombre), label_hidden = TRUE,
+                                       value = input[[id_doc]] %||% TRUE, ns = ns),
+      if (requisitos$TipoRequisito[i] == "DOCUMENTO") {
+        conditionalPanel(
+          sprintf("input['%s']", id_doc), ns = ns,
+          racafeForms::racafeInputNumeric(id_vig, paste("Vigencia en días de", nombre),
+                                          value = input[[id_vig]] %||% .SOL_VIGENCIA_DOCUMENTO,
+                                          format = "integer", min = 0,
+                                          max = .SOL_MAX_VIGENCIA_DOCUMENTO,
+                                          label_hidden = TRUE, ns = ns)
+        )
+      } else "No aplica"
     )
   })
-  tabla <- tags$table(
-    class = "rf-table",
-    tags$thead(tags$tr(tags$th(scope = "col", class = "text-center", "#"),
-                       tags$th(scope = "col", "Documento"),
-                       tags$th(scope = "col", class = "text-center text-nowrap", "Incluir"),
-                       tags$th(scope = "col", class = "text-right text-nowrap",
-                               "Vigencia (días)"))),
-    tags$tbody(filas)
-  )
-  # Los encabezados reemplazan las etiquetas, que quedan solo para lectores de pantalla
-  tabla <- htmltools::tagQuery(tabla)$
-    find("label")$addClass("mb-0")$resetSelected()$
-    find(".control-label")$addClass("sr-only")$resetSelected()$
-    find(".form-group")$addClass("mb-0")$allTags()
   tagList(
-    tags$div(class = "rf-summary-table", tabla),
+    racafeForms::racafeTable(c("Documento", "Incluir", "Vigencia (días)"), filas,
+                             align = c("left", "center", "right"), wrap = 1L),
     tags$small(class = "rf-help d-block mt-2 mb-3",
                "Vigencia: máximo de días desde la expedición. 0 acepta cualquier fecha.")
   )
@@ -212,21 +153,6 @@
                                config = racafeMail::racafeMailConfig())
 }
 
-# Informa el resultado de copiar al portapapeles
-.sol_notificar_copia <- function(session, resultado, tipo = c("qr", "enlace")) {
-  tipo <- match.arg(tipo)
-  textos <- switch(tipo,
-                   qr = c("Código QR copiado", "El código QR fue copiado al portapapeles."),
-                   enlace = c("Enlace copiado", "El enlace fue copiado al portapapeles."))
-  if (isTRUE(resultado$success)) {
-    racafeForms::racafeNotify(session, textos[1L], textos[2L], type = "success")
-  } else {
-    racafeForms::racafeNotify(session, "No fue posible copiar",
-                              "Revise los permisos del portapapeles.", type = "error")
-  }
-  invisible(NULL)
-}
-
 # Registra el canal compartido y actualiza el vencimiento
 .sol_registrar_comparticion <- function(resultado, usuario, tipo = c("qr", "enlace")) {
   tipo <- match.arg(tipo)
@@ -270,7 +196,8 @@
 .sol_solicitudes_nit <- function(datos) {
   if (!identical(datos$tipo_documento, "NIT")) return(NULL)
   # Antes el dígito de verificación podía quedar unido al número
-  numero <- paste0(datos$numero_documento, c("", .sol_dv(datos$numero_documento)))
+  numero <- paste0(datos$numero_documento,
+                   c("", racafeCore::DigitoVerificacion(datos$numero_documento)))
   terceros <- ListarTerceros()
   codigos <- terceros$CodigoTercero[
     terceros$TipoIdentificacion == "NIT" &
@@ -366,9 +293,9 @@
   documento <- paste(c(datos$numero_documento,
                        datos$digito_verificacion[nzchar(datos$digito_verificacion)]),
                      collapse = "-")
-  fallas <- Filter(is.character, list(.sol_valida_documento(datos$tipo_documento, documento),
-                                      .sol_valida_correo(datos$correo),
-                                      .sol_valida_celular(datos$celular)))
+  fallas <- Filter(is.character, list(.SOL_REGLAS$numero_documento(documento, datos),
+                                      .SOL_REGLAS$correo(datos$correo),
+                                      .SOL_REGLAS$celular(datos$celular)))
   c(
     "El nombre es obligatorio" = !nzchar(datos$nombre),
     stats::setNames(rep(TRUE, length(fallas)), unlist(fallas)),

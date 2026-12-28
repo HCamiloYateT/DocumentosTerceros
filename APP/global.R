@@ -13,7 +13,7 @@ options(
 
 # Dependencias ----
 # Versiones mínimas de los paquetes corporativos
-.versiones_componentes <- c(racafeCore = "1.0.1", racafeForms = "0.8.1", racafeShiny = "1.5.0",
+.versiones_componentes <- c(racafeCore = "1.1.0", racafeForms = "0.9.0", racafeShiny = "1.5.0",
                             racafeModulos = "0.6.7", racafeMail = "0.2.6")
 # Paquetes requeridos; el inicio se detiene si falta alguno o está desactualizado
 .paquetes <- c("shiny", "bs4Dash", "dplyr", "tibble", "stringr", "reactable", "openxlsx", "digest",
