@@ -214,7 +214,8 @@ class FlujoTest(unittest.TestCase):
           stopifnot(!falla(x), falla(x))
           lote <- .sol_marcar_nit_repetidos(filas)
           stopifnot(identical(lote$repetidos, "800197268"),
-                    identical(lote$datos$RepetirNIT, c(TRUE, FALSE, FALSE, FALSE)))
+                    identical(lote$datos$RepetirNIT, c(TRUE, FALSE, FALSE, FALSE)),
+                    identical(lote$errores, c("", "NIT repetido en el archivo", "NIT no válido", "")))
           y <- .sol_fila_masiva(lote$datos, 1L); y$correo <- "otro@b.co"
           aviso <- .sol_aviso_nit(y, .sol_solicitudes_nit(y))
           stopifnot(grepl("cambiará de a@b.co a otro@b.co", aviso), !falla(y),

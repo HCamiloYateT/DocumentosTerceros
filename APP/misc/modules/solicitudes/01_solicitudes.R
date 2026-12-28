@@ -89,17 +89,47 @@
           )
         )
       ),
-      column(width = 6,
-             racafeForms::racafePanel("Resultado del envío", uiOutput(ns("resultado_masivo"))))
+      column(width = 6, uiOutput(ns("resultado_masivo")))
     )
+  )
+}
+
+# Contenido del archivo cargado, antes de crear las solicitudes
+.sol_vista_masiva_ui <- function(lote) {
+  if (is.null(lote)) {
+    return(p(class = "small", "Cargue el archivo para revisar su contenido."))
+  }
+  if (is.character(lote)) {
+    return(racafeForms::racafeFormMessage(lote, type = "error", flush = TRUE))
+  }
+  con_error <- sum(nzchar(lote$errores))
+  filas <- Map(function(fila, error, repetir) {
+    documento <- paste(c(fila$numero_documento,
+                         fila$digito_verificacion[nzchar(fila$digito_verificacion)]),
+                       collapse = "-")
+    detalle <- if (nzchar(error)) error else {
+      paste0("Documentos: ", length(fila$documentos), ". Enlace: ", fila$vigencia_dias,
+             if (fila$vigencia_dias == 1L) " día." else " días.",
+             if (repetir) " El NIT ya tiene solicitudes; se creará otra.")
+    }
+    estado <- if (nzchar(error)) tags$span(class = "text-danger", "Con error") else {
+      tags$span(class = "text-success", "Lista")
+    }
+    list(fila$nombre, paste(fila$tipo_documento, documento), fila$correo, estado, detalle)
+  }, lote$filas, lote$errores, lote$datos$RepetirNIT)
+  tagList(
+    racafeForms::racafeFormMessage(
+      sprintf("Filas: %d. Listas: %d. Con error: %d. Aún no se han creado solicitudes.",
+              length(filas), length(filas) - con_error, con_error),
+      type = if (con_error) "warning" else "info", flush = TRUE
+    ),
+    racafeForms::racafeTable(c("Tercero", "Documento", "Correo", "Estado", "Detalle"),
+                             unname(filas), wrap = c(1L, 5L))
   )
 }
 
 # Resumen de color y una fila por solicitud del archivo
 .sol_resultado_masivo_ui <- function(resultados) {
-  if (is.null(resultados)) {
-    return(p(class = "small", "Cargue el archivo para crear y enviar las solicitudes."))
-  }
   enviadas <- sum(vapply(resultados, function(x) x$estado == "ENVIADO", logical(1)))
   pendientes <- length(resultados) - enviadas
   filas <- lapply(resultados, function(x) {
@@ -244,6 +274,7 @@ SolicitudesServer <- function(id, usuario, recarga) {
     # Estado del módulo
     requisitos <- reactiveVal(ListarRequisitosDisponibles())
     solicitud_activa <- reactiveVal(NULL)
+    lote_masivo <- reactiveVal(NULL)
     resultado_masivo <- reactiveVal(NULL)
     loader_correo <- racafeShiny::racafeLoader(session, type = "enviar", text = "Enviando correo…")
 
@@ -422,7 +453,20 @@ SolicitudesServer <- function(id, usuario, recarga) {
       recarga(recarga() + 1L)
     }, "No fue posible procesar el archivo", session)
 
-    # Lectura del archivo y confirmación del lote
+    # Vista previa al cargar el archivo; un error de lectura se muestra en el panel
+    observeEvent(input$archivo_masivo, {
+      resultado_masivo(NULL)
+      lote_masivo(tryCatch(.sol_marcar_nit_repetidos(.sol_leer_masivas(input$archivo_masivo)),
+                           error = conditionMessage))
+    })
+
+    # Solo se puede crear con al menos una fila lista
+    observe({
+      lote <- lote_masivo()
+      racafeForms::racafeToggle("procesar_masivo", is.list(lote) && !all(nzchar(lote$errores)))
+    })
+
+    # Nueva lectura del archivo, por si cambiaron las solicitudes, y confirmación del lote
     observeEvent(input$procesar_masivo, {
       tryCatch({
         lote <- .sol_marcar_nit_repetidos(.sol_leer_masivas(input$archivo_masivo))
@@ -431,8 +475,13 @@ SolicitudesServer <- function(id, usuario, recarga) {
                  paste(lote$repetidos, collapse = ", "),
                  ". Su correo registrado será el del archivo.")
         }
+        con_error <- sum(nzchar(lote$errores))
+        if (con_error) {
+          aviso <- paste0(" Filas con error que no se crearán: ", con_error, ".", aviso)
+        }
         crear_lote(lote$datos, "Crear solicitudes masivas",
-                   paste0("Se crearán y enviarán ", nrow(lote$datos), " solicitudes.", aviso),
+                   paste0("Solicitudes que se crearán y enviarán: ", nrow(lote$datos) - con_error,
+                          ".", aviso),
                    confirm_label = "Crear y enviar")
       }, error = function(e) {
         racafeForms::racafeNotify(session, "No fue posible leer el archivo", conditionMessage(e),
@@ -440,7 +489,14 @@ SolicitudesServer <- function(id, usuario, recarga) {
       })
     })
 
-    # Resumen del lote y detalle por fila
-    output$resultado_masivo <- renderUI(.sol_resultado_masivo_ui(resultado_masivo()))
+    # Vista previa del archivo y, después de procesarlo, resultado por fila
+    output$resultado_masivo <- renderUI({
+      if (is.null(resultado_masivo())) {
+        racafeForms::racafePanel("Vista previa del archivo", .sol_vista_masiva_ui(lote_masivo()))
+      } else {
+        racafeForms::racafePanel("Resultado del envío",
+                                 .sol_resultado_masivo_ui(resultado_masivo()))
+      }
+    })
   })
 }

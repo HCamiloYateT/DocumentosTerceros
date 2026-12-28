@@ -228,14 +228,20 @@
          " ¿Desea crear otra solicitud para ", datos$nombre, "?")
 }
 
-# Marca las filas cuyo NIT ya tiene solicitudes; una fila repetida en el archivo no se marca
+# Revisa las filas del archivo y marca los NIT que ya tienen solicitudes
 .sol_marcar_nit_repetidos <- function(datos) {
   filas <- lapply(seq_len(nrow(datos)), function(i) .sol_fila_masiva(datos, i))
+  errores <- vapply(filas, function(fila) {
+    cond <- .sol_validar(fila)
+    paste(names(cond)[cond], collapse = "; ")
+  }, character(1))
   numeros <- vapply(filas, `[[`, character(1), "numero_documento")
-  datos$RepetirNIT <- !duplicated(numeros) & vapply(filas, function(fila) {
-    !any(.sol_validar(fila)) && !is.null(.sol_solicitudes_nit(fila))
-  }, logical(1))
-  list(datos = datos, repetidos = numeros[datos$RepetirNIT])
+  # Solo se crea la primera solicitud de un NIT que aparece varias veces en el archivo
+  nit <- !nzchar(errores) & vapply(filas, `[[`, character(1), "tipo_documento") == "NIT"
+  errores[nit][duplicated(numeros[nit])] <- "NIT repetido en el archivo"
+  datos$RepetirNIT <- !nzchar(errores) &
+    vapply(filas, function(fila) !is.null(.sol_solicitudes_nit(fila)), logical(1))
+  list(datos = datos, repetidos = numeros[datos$RepetirNIT], filas = filas, errores = errores)
 }
 
 # Envía el correo y registra el resultado, incluso si falla
