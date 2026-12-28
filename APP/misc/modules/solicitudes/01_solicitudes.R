@@ -158,6 +158,18 @@ SolicitudesServer <- function(id, usuario, recarga) {
     enviando_correo <- reactiveVal(FALSE)
     loader_correo <- racafeShiny::racafeLoader(session, type = "enviar", text = "Enviando correo…")
 
+    # Muestra el error debajo de cada campo y lo actualiza al corregirlo
+    validacion <- racafeForms::racafeFormValidation(
+      input, form = .sol_individual_ui(session$ns), session = session,
+      rules = list(
+        numero_documento = function(valor, valores) {
+          .sol_valida_documento(.sol_texto(valores$tipo_documento), valor)
+        },
+        correo = function(valor, valores) .sol_valida_correo(valor),
+        celular = function(valor, valores) .sol_valida_celular(valor)
+      )
+    )
+
     # Registra como envío la copia del enlace o del código QR
     registrar_copia <- function(resultado_copia, tipo) {
       .sol_notificar_copia(session, resultado_copia, tipo)
@@ -199,6 +211,7 @@ SolicitudesServer <- function(id, usuario, recarga) {
     # Limpieza del formulario para otra solicitud
     observeEvent(input$nueva_solicitud, {
       racafeForms::racafeResetForm(session, "solicitud_individual", clear = FALSE)
+      racafeForms::racafeResetValidation(validacion)
       pendiente_individual(NULL)
       solicitud_activa(NULL)
       racafeForms::racafeNotify(session, "Formulario limpio", "Puede crear una nueva solicitud.",
@@ -207,6 +220,7 @@ SolicitudesServer <- function(id, usuario, recarga) {
 
     # Validación y confirmación de la solicitud individual
     observeEvent(input$crear_solicitud, {
+      if (!validacion$validate()) return(invisible(NULL))
       datos <- .sol_datos_individuales(input)
       cond <- .sol_validar(datos)
       if (any(cond)) return(.sol_mostrar_errores(cond))
