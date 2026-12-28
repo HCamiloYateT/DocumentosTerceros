@@ -15,13 +15,72 @@
 # Primer valor como texto limpio, vacío si falta
 .sol_texto <- function(x) {
   if (is.null(x) || !length(x) || is.na(x[1L])) return("")
+  # Excel entrega números: 900000000 no debe convertirse en 9e+08
+  if (is.numeric(x)) return(format(x[1L], scientific = FALSE, digits = 15, trim = TRUE))
   trimws(as.character(x[1L]))
 }
 
 # Entero de un valor capturado, faltante si no es un número
 .sol_entero <- function(x) suppressWarnings(as.integer(x %||% NA))
 
-# Tabla de requisitos: consecutivo, nombre, casilla para incluirlo y, si es un documento, días de vigencia
+# Dígito de verificación de un NIT según la DIAN
+.sol_dv <- function(nit) {
+  cifras <- rev(as.integer(strsplit(nit, "")[[1L]]))
+  pesos <- c(3L, 7L, 13L, 17L, 19L, 23L, 29L, 37L, 41L, 43L)[seq_along(cifras)]
+  residuo <- sum(cifras * pesos) %% 11L
+  as.character(if (residuo > 1L) 11L - residuo else residuo)
+}
+
+# Separa el número, sin puntos ni espacios, del dígito de verificación escrito tras un guion
+.sol_documento <- function(tipo, valor) {
+  numero <- toupper(gsub("[[:space:].,]", "", .sol_texto(valor)))
+  con_dv <- identical(tipo, "NIT") && grepl("^[0-9]+-[0-9]$", numero)
+  list(numero = if (con_dv) sub("-.$", "", numero) else numero,
+       dv = if (con_dv) sub("^.*-", "", numero) else "")
+}
+
+# Celular sin separadores ni el indicativo de Colombia
+.sol_celular <- function(valor) {
+  sub("^\\+?57(3[0-9]{9})$", "\\1", gsub("[[:space:]().-]", "", .sol_texto(valor)))
+}
+
+# Reglas de los campos: TRUE o el mensaje que ve el usuario
+.sol_valida_documento <- function(tipo, valor) {
+  documento <- .sol_documento(tipo, valor)
+  # Las cédulas de diez cifras empiezan por 1; el NIT de una persona natural es su cédula
+  patron <- switch(tipo, NIT = "^([1-9][0-9]{5,8}|1[0-9]{9})$",
+                   CC = "^([1-9][0-9]{4,7}|1[0-9]{9})$", CE = "^[1-9][0-9]{4,9}$",
+                   PASAPORTE = "^(?=.*[0-9])[A-Z0-9]{5,15}$", "^$")
+  if (!grepl(patron, documento$numero, perl = TRUE)) {
+    return(switch(tipo,
+                  NIT = "Escriba un NIT válido, por ejemplo 900123456 o 900123456-8.",
+                  CC = "Escriba una cédula válida, solo números.",
+                  CE = "Escriba una cédula de extranjería válida, solo números.",
+                  PASAPORTE = "Escriba un pasaporte válido, solo letras y números.",
+                  "Seleccione un tipo de documento válido."))
+  }
+  if (nzchar(documento$dv) && documento$dv != .sol_dv(documento$numero)) {
+    return("El dígito de verificación no corresponde al NIT.")
+  }
+  TRUE
+}
+
+.sol_valida_correo <- function(valor) {
+  patron <- "^[A-Z0-9_%+'-]+(\\.[A-Z0-9_%+'-]+)*@([A-Z0-9]([A-Z0-9-]*[A-Z0-9])?\\.)+[A-Z]{2,}$"
+  if (grepl(patron, toupper(.sol_texto(valor)))) return(TRUE)
+  "Escriba un correo válido, por ejemplo nombre@empresa.com."
+}
+
+# El celular es opcional; uno de otro país debe llevar su indicativo
+.sol_valida_celular <- function(valor) {
+  celular <- .sol_celular(valor)
+  if (!nzchar(celular) || grepl("^(3[0-9]{9}|\\+(?!57)[1-9][0-9]{7,14})$", celular, perl = TRUE)) {
+    return(TRUE)
+  }
+  "Escriba un celular de 10 dígitos que empiece por 3, o con + e indicativo si es de otro país."
+}
+
+# Tabla de requisitos: consecutivo, nombre, casilla para incluirlo y días de vigencia
 .sol_documentos_ui <- function(requisitos, input, ns) {
   filas <- lapply(seq_len(nrow(requisitos)), function(i) {
     nombre <- requisitos$NombreRequisito[i]
@@ -76,7 +135,7 @@
   list(TipoPersona = if (identical(datos$tipo_documento, "NIT")) "JURIDICA" else "NATURAL",
        TipoIdentificacion = datos$tipo_documento,
        NumeroIdentificacion = datos$numero_documento,
-       DigitoVerificacion = "",
+       DigitoVerificacion = datos$digito_verificacion,
        NombreRazonSocial = datos$nombre,
        NombreContacto = datos$nombre,
        CorreoContacto = datos$correo,
@@ -178,9 +237,15 @@
 
 # Crea tercero y solicitud, y prepara lo necesario para compartirla
 .sol_crear <- function(datos, usuario) {
+  # Otra persona pudo crear una solicitud para el NIT después de la confirmación
+  repetir_nit <- isTRUE(datos$repetir_nit)
+  if (!repetir_nit && !is.null(.sol_solicitudes_nit(datos))) {
+    stop("El NIT ", datos$numero_documento, " ya tiene solicitudes. ",
+         "Vuelva a intentarlo para confirmar.", call. = FALSE)
+  }
   tercero <- CrearTercero(.sol_datos_tercero(datos), usuario)
   codigo <- CrearSolicitud(tercero, "VINCULACION", usuario, datos$documentos,
-                           datos$vigencias)
+                           datos$vigencias, repetir_nit = repetir_nit)
   enlace <- ConstruirEnlaceSolicitud(codigo)
   vencimiento <- .sol_formatear_vencimiento(
     as.POSIXct(Sys.time(), tz = "UTC") + as.difftime(datos$vigencia_dias, units = "days")
@@ -191,20 +256,49 @@
        detalle_correo = "El correo aún no se ha enviado.")
 }
 
-# Solicitud más reciente de un NIT ya registrado
-.sol_solicitud_nit_existente <- function(datos) {
+# Solicitudes de un NIT ya registrado, de la más reciente a la más antigua
+.sol_solicitudes_nit <- function(datos) {
   if (!identical(datos$tipo_documento, "NIT")) return(NULL)
-  numero <- toupper(gsub("[^A-Za-z0-9]", "", datos$numero_documento))
+  # Antes el dígito de verificación podía quedar unido al número
+  numero <- paste0(datos$numero_documento, c("", .sol_dv(datos$numero_documento)))
   terceros <- ListarTerceros()
   codigos <- terceros$CodigoTercero[
     terceros$TipoIdentificacion == "NIT" &
-      toupper(gsub("[^A-Za-z0-9]", "", terceros$NumeroIdentificacion)) == numero
+      toupper(gsub("[^A-Za-z0-9]", "", terceros$NumeroIdentificacion)) %in% numero
   ]
   if (!length(codigos)) return(NULL)
   solicitudes <- ListarSolicitudes()
   existentes <- solicitudes[solicitudes$CodigoTercero %in% codigos, , drop = FALSE]
   if (!nrow(existentes)) return(NULL)
-  existentes[order(existentes$CreadoEn, decreasing = TRUE)[1L], , drop = FALSE]
+  existentes[order(existentes$CreadoEn, decreasing = TRUE), , drop = FALSE]
+}
+
+# Advertencia para confirmar otra solicitud del mismo NIT
+.sol_aviso_nit <- function(datos, existentes) {
+  terceros <- ListarTerceros()
+  correo <- terceros$CorreoContacto[terceros$TipoIdentificacion == "NIT" &
+                                      terceros$NumeroIdentificacion == datos$numero_documento]
+  # Las solicitudes anteriores del tercero también usarán el correo nuevo
+  aviso_correo <- if (length(correo) && !identical(correo[1L], datos$correo)) {
+    sprintf(paste0(" El correo registrado cambiará de %s a %s y allí llegarán los códigos de ",
+                   "acceso, también los de solicitudes anteriores."), correo[1L], datos$correo)
+  }
+  cantidad <- nrow(existentes)
+  paste0("El NIT ", datos$numero_documento, " ya tiene ", cantidad,
+         if (cantidad == 1L) " solicitud: " else " solicitudes; la más reciente es ",
+         existentes$CodigoSolicitud[1L], ", creada el ",
+         format(existentes$CreadoEn[1L], "%d/%m/%Y", tz = "America/Bogota"), ".", aviso_correo,
+         " ¿Desea crear otra solicitud para ", datos$nombre, "?")
+}
+
+# Marca las filas cuyo NIT ya tiene solicitudes; una fila repetida en el archivo no se marca
+.sol_marcar_nit_repetidos <- function(datos) {
+  filas <- lapply(seq_len(nrow(datos)), function(i) .sol_fila_masiva(datos, i))
+  numeros <- vapply(filas, `[[`, character(1), "numero_documento")
+  datos$RepetirNIT <- !duplicated(numeros) & vapply(filas, function(fila) {
+    !any(.sol_validar(fila)) && !is.null(.sol_solicitudes_nit(fila))
+  }, logical(1))
+  list(datos = datos, repetidos = numeros[datos$RepetirNIT])
 }
 
 # Envía el correo y registra el resultado, incluso si falla
@@ -245,11 +339,12 @@
                       function(x) isTRUE(input[[paste0("doc_", x)]]), logical(1))
   requisitos <- requisitos[incluidos, ]
   con_vigencia <- requisitos$CodigoRequisito[requisitos$TipoRequisito == "DOCUMENTO"]
-  list(nombre = .sol_texto(input$nombre),
-       tipo_documento = .sol_texto(input$tipo_documento),
-       numero_documento = .sol_texto(input$numero_documento),
+  tipo <- .sol_texto(input$tipo_documento)
+  documento <- .sol_documento(tipo, input$numero_documento)
+  list(nombre = .sol_texto(input$nombre), tipo_documento = tipo,
+       numero_documento = documento$numero, digito_verificacion = documento$dv,
        correo = tolower(.sol_texto(input$correo)),
-       celular = .sol_texto(input$celular),
+       celular = .sol_celular(input$celular),
        documentos = requisitos$CodigoRequisito,
        vigencias = vapply(con_vigencia, function(x) .sol_entero(input[[paste0("vig_", x)]]),
                           integer(1)),
@@ -258,12 +353,15 @@
 
 # Condiciones de error de una solicitud
 .sol_validar <- function(datos) {
+  documento <- paste(c(datos$numero_documento,
+                       datos$digito_verificacion[nzchar(datos$digito_verificacion)]),
+                     collapse = "-")
+  fallas <- Filter(is.character, list(.sol_valida_documento(datos$tipo_documento, documento),
+                                      .sol_valida_correo(datos$correo),
+                                      .sol_valida_celular(datos$celular)))
   c(
     "El nombre es obligatorio" = !nzchar(datos$nombre),
-    "El tipo de documento no es válido" = !datos$tipo_documento %in% .SOL_TIPOS_DOCUMENTO,
-    "El número de documento es obligatorio" = !nzchar(datos$numero_documento),
-    "El correo no es válido" = !grepl("^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$",
-                                      datos$correo),
+    stats::setNames(rep(TRUE, length(fallas)), unlist(fallas)),
     "Seleccione al menos un documento" = !length(datos$documentos),
     "Los días desde la expedición deben estar entre 0 y 365" = anyNA(datos$vigencias) ||
       any(datos$vigencias < 0L | datos$vigencias > .SOL_MAX_VIGENCIA_DOCUMENTO),
@@ -306,12 +404,14 @@
                                con_vigencia)
   vigencia <- suppressWarnings(as.integer(datos$VigenciaDias[i] %||% DOCUMENTOS_VIGENCIA_DIAS))
   if (is.na(vigencia)) vigencia <- DOCUMENTOS_VIGENCIA_DIAS
-  list(nombre = .sol_texto(datos$Nombre[i]),
-       tipo_documento = toupper(.sol_texto(datos$TipoDocumento[i])),
-       numero_documento = .sol_texto(datos$NumeroDocumento[i]),
+  tipo <- toupper(.sol_texto(datos$TipoDocumento[i]))
+  documento <- .sol_documento(tipo, datos$NumeroDocumento[i])
+  list(nombre = .sol_texto(datos$Nombre[i]), tipo_documento = tipo,
+       numero_documento = documento$numero, digito_verificacion = documento$dv,
        correo = tolower(.sol_texto(datos$Correo[i])),
-       celular = if ("Celular" %in% names(datos)) .sol_texto(datos$Celular[i]) else "",
-       documentos = documentos, vigencias = vigencias, vigencia_dias = vigencia)
+       celular = .sol_celular(datos[["Celular"]][i]),
+       documentos = documentos, vigencias = vigencias, vigencia_dias = vigencia,
+       repetir_nit = isTRUE(datos$RepetirNIT[i]))
 }
 
 # Notifica cada condición incumplida

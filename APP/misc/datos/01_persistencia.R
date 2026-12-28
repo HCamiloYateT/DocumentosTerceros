@@ -159,7 +159,7 @@ ListarRequisitosSolicitudes <- function(codigo_solicitud = NULL) {
 }
 
 # Terceros y solicitudes ----
-# Registra un tercero o devuelve el código del existente
+# Registra un tercero o devuelve el código del existente, con el correo recién digitado
 CrearTercero <- function(datos, usuario) {
   usuario <- trimws(as.character(usuario)[1L])
   numero <- toupper(gsub("[^A-Za-z0-9]", "", datos$NumeroIdentificacion))
@@ -169,9 +169,20 @@ CrearTercero <- function(datos, usuario) {
     terceros <- ListarTerceros()
     duplicado <- terceros$TipoIdentificacion == datos$TipoIdentificacion &
       toupper(gsub("[^A-Za-z0-9]", "", terceros$NumeroIdentificacion)) == numero
-    if (any(duplicado)) return(terceros$CodigoTercero[which(duplicado)[1L]])
-
     ahora <- as.POSIXct(Sys.time(), tz = "UTC")
+    correo <- tolower(trimws(datos$CorreoContacto))
+    if (any(duplicado)) {
+      i <- which(duplicado)[1L]
+      # El portal envía el código de acceso a este correo
+      if (!identical(terceros$CorreoContacto[i], correo)) {
+        terceros$CorreoContacto[i] <- correo
+        terceros$ActualizadoEn[i] <- ahora
+        terceros$ActualizadoPor[i] <- usuario
+        .EscribirRDSAtomico(terceros, file.path(.RUTAS_DOCUMENTOS$indices, "terceros.rds"))
+      }
+      return(terceros$CodigoTercero[i])
+    }
+
     codigo <- .SiguienteCodigo(terceros$CodigoTercero, "TER")
     fila <- tibble::tibble(
       CodigoTercero = codigo, TipoPersona = datos$TipoPersona,
@@ -179,7 +190,7 @@ CrearTercero <- function(datos, usuario) {
       DigitoVerificacion = datos$DigitoVerificacion %||% "",
       NombreRazonSocial = trimws(datos$NombreRazonSocial),
       NombreContacto = trimws(datos$NombreContacto),
-      CorreoContacto = tolower(trimws(datos$CorreoContacto)),
+      CorreoContacto = correo,
       Telefono = trimws(datos$Telefono %||% ""), TipoTercero = datos$TipoTercero, Pais = datos$Pais,
       Ciudad = trimws(datos$Ciudad %||% ""), Observaciones = trimws(datos$Observaciones %||% ""),
       Estado = "ACTIVO", CreadoEn = ahora, CreadoPor = usuario, ActualizadoEn = ahora,
@@ -193,9 +204,10 @@ CrearTercero <- function(datos, usuario) {
 
 # Crea el expediente y sus índices; un error elimina la carpeta incompleta
 # vigencias: días máximos desde la expedición, con el código del requisito como nombre
+# repetir_nit: TRUE solo si el usuario confirmó crear otra solicitud para el mismo NIT
 CrearSolicitud <- function(codigo_tercero, tipo_proceso, usuario,
                            requisitos = ListarRequisitosDisponibles()$CodigoRequisito,
-                           vigencias = integer()) {
+                           vigencias = integer(), repetir_nit = FALSE) {
   codigo_tercero <- .ValidarCodigoRuta(codigo_tercero, "código de tercero")
   if (!tipo_proceso %in% c("VINCULACION", "ACTUALIZACION")) {
     stop("Tipo de proceso no válido.", call. = FALSE)
@@ -208,7 +220,7 @@ CrearSolicitud <- function(codigo_tercero, tipo_proceso, usuario,
     solicitudes <- ListarSolicitudes()
     tercero <- terceros[match(codigo_tercero, terceros$CodigoTercero), ]
     existente <- solicitudes[solicitudes$CodigoTercero == codigo_tercero, , drop = FALSE]
-    if (tercero$TipoIdentificacion == "NIT" && nrow(existente)) {
+    if (tercero$TipoIdentificacion == "NIT" && nrow(existente) && !repetir_nit) {
       stop("El NIT ", tercero$NumeroIdentificacion, " ya tiene la solicitud ",
            existente$CodigoSolicitud[1L], ". No se creó una nueva solicitud.", call. = FALSE)
     }

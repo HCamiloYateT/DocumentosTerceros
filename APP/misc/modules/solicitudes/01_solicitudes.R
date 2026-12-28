@@ -158,6 +158,18 @@ SolicitudesServer <- function(id, usuario, recarga) {
     enviando_correo <- reactiveVal(FALSE)
     loader_correo <- racafeShiny::racafeLoader(session, type = "enviar", text = "Enviando correo…")
 
+    # Muestra el error debajo de cada campo y lo actualiza al corregirlo
+    validacion <- racafeForms::racafeFormValidation(
+      input, form = .sol_individual_ui(session$ns), session = session,
+      rules = list(
+        numero_documento = function(valor, valores) {
+          .sol_valida_documento(.sol_texto(valores$tipo_documento), valor)
+        },
+        correo = function(valor, valores) .sol_valida_correo(valor),
+        celular = function(valor, valores) .sol_valida_celular(valor)
+      )
+    )
+
     # Registra como envío la copia del enlace o del código QR
     registrar_copia <- function(resultado_copia, tipo) {
       .sol_notificar_copia(session, resultado_copia, tipo)
@@ -199,6 +211,7 @@ SolicitudesServer <- function(id, usuario, recarga) {
     # Limpieza del formulario para otra solicitud
     observeEvent(input$nueva_solicitud, {
       racafeForms::racafeResetForm(session, "solicitud_individual", clear = FALSE)
+      racafeForms::racafeResetValidation(validacion)
       pendiente_individual(NULL)
       solicitud_activa(NULL)
       racafeForms::racafeNotify(session, "Formulario limpio", "Puede crear una nueva solicitud.",
@@ -207,23 +220,21 @@ SolicitudesServer <- function(id, usuario, recarga) {
 
     # Validación y confirmación de la solicitud individual
     observeEvent(input$crear_solicitud, {
+      if (!validacion$validate()) return(invisible(NULL))
       datos <- .sol_datos_individuales(input)
       cond <- .sol_validar(datos)
       if (any(cond)) return(.sol_mostrar_errores(cond))
-      existente <- .sol_solicitud_nit_existente(datos)
-      if (!is.null(existente)) {
-        racafeForms::racafeNotify(
-          session, "Solicitud existente",
-          sprintf("El NIT %s ya tiene la solicitud %s.", datos$numero_documento,
-                  existente$CodigoSolicitud[1L]),
-          type = "warning"
-        )
-        return(invisible(NULL))
-      }
+      # Un NIT con solicitudes exige una confirmación con advertencia
+      existentes <- .sol_solicitudes_nit(datos)
+      datos$repetir_nit <- !is.null(existentes)
       pendiente_individual(datos)
-      racafeForms::racafeConfirm(session, "confirmar_creacion", "Crear solicitud",
-                                 paste("Se creará la solicitud para", datos$nombre),
-                                 confirm_label = "Crear", ns = session$ns)
+      racafeForms::racafeConfirm(
+        session, "confirmar_creacion",
+        if (datos$repetir_nit) "El NIT ya tiene solicitudes" else "Crear solicitud",
+        if (datos$repetir_nit) .sol_aviso_nit(datos, existentes)
+        else paste("Se creará la solicitud para", datos$nombre),
+        confirm_label = if (datos$repetir_nit) "Crear otra" else "Crear", ns = session$ns
+      )
     })
 
     # Creación confirmada
@@ -322,11 +333,18 @@ SolicitudesServer <- function(id, usuario, recarga) {
     # Lectura del archivo y confirmación del lote
     observeEvent(input$procesar_masivo, {
       tryCatch({
-        datos <- .sol_leer_masivas(input$archivo_masivo)
-        pendiente_masivo(datos)
-        racafeForms::racafeConfirm(session, "confirmar_masivo", "Crear solicitudes masivas",
-                                   paste("Se crearán y enviarán", nrow(datos), "solicitudes."),
-                                   confirm_label = "Crear y enviar", ns = session$ns)
+        lote <- .sol_marcar_nit_repetidos(.sol_leer_masivas(input$archivo_masivo))
+        pendiente_masivo(lote$datos)
+        aviso <- if (length(lote$repetidos)) {
+          paste0(" Estos NIT ya tienen solicitudes y recibirán otra: ",
+                 paste(lote$repetidos, collapse = ", "),
+                 ". Su correo registrado será el del archivo.")
+        }
+        racafeForms::racafeConfirm(
+          session, "confirmar_masivo", "Crear solicitudes masivas",
+          paste0("Se crearán y enviarán ", nrow(lote$datos), " solicitudes.", aviso),
+          confirm_label = "Crear y enviar", ns = session$ns
+        )
       }, error = function(e) {
         racafeForms::racafeNotify(session, "No fue posible leer el archivo", conditionMessage(e),
                                   type = "error")
