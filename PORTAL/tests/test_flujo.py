@@ -194,6 +194,8 @@ class FlujoTest(unittest.TestCase):
             ok(doc("CE", "123456")), mal(doc("CE", "12A456")),
             ok(doc("PASAPORTE", "ab123456")), mal(doc("PASAPORTE", "ABCDEF", "AB 12$3456")),
             mal(doc("", "123456")),
+            .for_nombre_visible("AUTORIZACIÓN DE DATOS – CLIENTES") == "Autorización de datos – clientes",
+            .for_nombre_visible("RUT") == "RUT", .for_nombre_visible("Carta SARLAFT") == "Carta SARLAFT",
             ok(lapply(c("a.b+c@empresa.com.co", "A@B.CO"), .sol_valida_correo)),
             mal(lapply(c("", "a@b", "a@b.c,", "a..b@c.co", "a b@c.co", "a@b.co;c@d.co", "a@-b.co"),
                        .sol_valida_correo)),
