@@ -21,20 +21,23 @@
 # Entero de un valor capturado, faltante si no es un número
 .sol_entero <- function(x) suppressWarnings(as.integer(x %||% NA))
 
-# Tabla de requisitos: nombre, casilla para incluirlo y, si es un documento, días de vigencia
+# Tabla de requisitos: consecutivo, nombre, casilla para incluirlo y, si es un documento, días de vigencia
 .sol_documentos_ui <- function(requisitos, input, ns) {
   filas <- lapply(seq_len(nrow(requisitos)), function(i) {
     nombre <- requisitos$NombreRequisito[i]
     id_doc <- paste0("doc_", requisitos$CodigoRequisito[i])
     id_vig <- paste0("vig_", requisitos$CodigoRequisito[i])
+    # Alto fijo: la fila no cambia cuando el campo de días se oculta o no aplica
     tags$tr(
-      tags$td(class = "align-middle", nombre),
-      tags$td(class = "align-middle text-center",
+      style = "height: 44px;",
+      tags$td(class = "align-middle border-0 text-center", i),
+      tags$td(class = "align-middle border-0", nombre),
+      tags$td(class = "align-middle border-0 text-center",
               racafeForms::racafeInputCheckbox(id_doc,
                                                tags$span(class = "sr-only", "Incluir", nombre),
                                                value = input[[id_doc]] %||% TRUE, ns = ns)),
       tags$td(
-        class = "align-middle",
+        class = "align-middle border-0",
         if (requisitos$TipoRequisito[i] == "DOCUMENTO") {
           conditionalPanel(
             sprintf("input['%s']", id_doc), ns = ns,
@@ -49,7 +52,8 @@
   })
   tabla <- tags$table(
     class = "rf-table",
-    tags$thead(tags$tr(tags$th(scope = "col", "Documento"),
+    tags$thead(tags$tr(tags$th(scope = "col", class = "text-center", "#"),
+                       tags$th(scope = "col", "Documento"),
                        tags$th(scope = "col", class = "text-center text-nowrap", "Incluir"),
                        tags$th(scope = "col", class = "text-right text-nowrap",
                                "Vigencia (días)"))),
