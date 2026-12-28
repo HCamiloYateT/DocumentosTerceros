@@ -229,9 +229,11 @@ class FlujoTest(unittest.TestCase):
                     identical(lote$datos$RepetirNIT, c(TRUE, FALSE, FALSE, FALSE)))
           y <- .sol_fila_masiva(lote$datos, 1L); y$correo <- "otro@b.co"
           aviso <- .sol_aviso_nit(y, .sol_solicitudes_nit(y))
-          stopifnot(grepl("ya registrado, a@b.co, y no a otro@b.co", aviso), !falla(y),
+          stopifnot(grepl("cambiará de a@b.co a otro@b.co", aviso), !falla(y),
                     falla(.sol_fila_masiva(lote$datos, 2L)), nrow(.sol_solicitudes_nit(y)) == 2L,
-                    sum(ListarTerceros()$NumeroIdentificacion == "800197268") == 1L)""")
+                    sum(ListarTerceros()$NumeroIdentificacion == "800197268") == 1L,
+                    subset(ListarTerceros(), NumeroIdentificacion == "800197268")$CorreoContacto ==
+                      "otro@b.co")""")
         self.assertEqual(resultado.returncode, 0, resultado.stderr)
 
     def test_indice_anterior_sin_vigencia(self):

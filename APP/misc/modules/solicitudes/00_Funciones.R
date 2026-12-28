@@ -278,10 +278,10 @@
   terceros <- ListarTerceros()
   correo <- terceros$CorreoContacto[terceros$TipoIdentificacion == "NIT" &
                                       terceros$NumeroIdentificacion == datos$numero_documento]
-  # El portal envía el código de acceso al correo registrado, no al de la nueva solicitud
+  # Las solicitudes anteriores del tercero también usarán el correo nuevo
   aviso_correo <- if (length(correo) && !identical(correo[1L], datos$correo)) {
-    sprintf(" El código de acceso llegará al correo ya registrado, %s, y no a %s.", correo[1L],
-            datos$correo)
+    sprintf(paste0(" El correo registrado cambiará de %s a %s y allí llegarán los códigos de ",
+                   "acceso, también los de solicitudes anteriores."), correo[1L], datos$correo)
   }
   cantidad <- nrow(existentes)
   paste0("El NIT ", datos$numero_documento, " ya tiene ", cantidad,

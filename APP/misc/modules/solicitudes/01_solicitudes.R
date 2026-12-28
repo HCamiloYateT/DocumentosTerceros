@@ -338,7 +338,7 @@ SolicitudesServer <- function(id, usuario, recarga) {
         aviso <- if (length(lote$repetidos)) {
           paste0(" Estos NIT ya tienen solicitudes y recibirán otra: ",
                  paste(lote$repetidos, collapse = ", "),
-                 ". El código de acceso llegará al correo ya registrado de cada uno.")
+                 ". Su correo registrado será el del archivo.")
         }
         racafeForms::racafeConfirm(
           session, "confirmar_masivo", "Crear solicitudes masivas",
