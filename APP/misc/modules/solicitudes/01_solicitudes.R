@@ -53,8 +53,37 @@
   )
 }
 
+# Tabla con el mismo estilo de Documentos a incluir: borde solo en el encabezado
+# largas: columnas que pueden ocupar varias líneas; las demás no se parten
+.sol_tabla_ui <- function(encabezados, filas, largas) {
+  larga <- seq_along(encabezados) %in% largas
+  tags$div(class = "rf-form--compact", tags$div(class = "rf-summary-table", tags$table(
+    class = "rf-table",
+    tags$thead(tags$tr(lapply(encabezados, function(x) {
+      tags$th(scope = "col", class = "text-nowrap", x)
+    }))),
+    tags$tbody(lapply(filas, function(fila) {
+      tags$tr(Map(function(celda, es_larga) {
+        # El ancho mínimo evita partir palabras en celular; la tabla se desplaza
+        tags$td(class = paste("align-middle border-0 py-2", if (!es_larga) "text-nowrap"),
+                style = if (es_larga) "min-width: 9rem;", celda)
+      }, fila, larga))
+    }))
+  )))
+}
+
 # Carga masiva desde Excel
 .sol_masiva_ui <- function(ns) {
+  columnas <- list(
+    list("1", "Nombre", "Nombre completo o razón social", "Empresa Ejemplo SAS"),
+    list("2", "TipoDocumento", paste(.SOL_TIPOS_DOCUMENTO, collapse = ", "), "NIT"),
+    list("3", "NumeroDocumento", "Número del tercero", .SOL_EJEMPLOS_DOCUMENTO[["NIT"]]),
+    list("4", "Correo", "Recibe la invitación y el código", "nombre@empresa.com"),
+    list("5", "Celular", "Opcional", "3001234567"),
+    list("6", "Documentos", "Documentos y vigencia en días. Vacío: todos",
+         "RUT:30|CERL:60|HABEAS"),
+    list("7", "VigenciaDias", paste0("Días del enlace. Vacío: ", DOCUMENTOS_VIGENCIA_DIAS), "7")
+  )
   tagList(
     tags$div(class = "documentos-cajas-row"),
     fluidRow(
@@ -62,24 +91,65 @@
         width = 6,
         racafeForms::racafePanel(
           "Archivo de solicitudes",
-          racafeForms::racafeInputFile("archivo_masivo", "Archivo Excel", accept = ".xlsx",
-                                       max_size = .SOL_MAX_ARCHIVO,
-                                       help = "Máximo 100 solicitudes por archivo.", ns = ns),
-          p("Columnas: Nombre, TipoDocumento, NumeroDocumento, Correo, Celular, Documentos ",
-            "y VigenciaDias (del enlace). Separe varios documentos con | e indique los días ",
-            "máximos desde la expedición con dos puntos: RUT:30|CERL:60|HABEAS. ",
-            "Sin número se exigen ", .SOL_VIGENCIA_DOCUMENTO, " días; 0 acepta cualquier fecha."),
-          racafeForms::racafeFormFooter(
-            racafeForms::racafeButtonDownload("plantilla_masiva", "Descargar plantilla",
-                                              icon = "file-excel", ns = ns),
-            racafeForms::racafeButton("procesar_masivo", "Crear y enviar solicitudes",
-                                      icon = "paper-plane", ns = ns)
+          racafeForms::racafeForm(
+            id = "solicitud_masiva", ns = ns, variant = "plain",
+            racafeForms::racafeInputFile("archivo_masivo", "Archivo Excel", accept = ".xlsx",
+                                         max_size = .SOL_MAX_ARCHIVO,
+                                         help = "Máximo 100 solicitudes por archivo.", ns = ns),
+            tagAppendAttributes(
+              racafeForms::racafeFormGroup(
+                title = "Columnas del archivo",
+                .sol_tabla_ui(c("#", "Columna", "Contenido", "Ejemplo"), columnas,
+                              largas = 3L),
+                tags$small(class = "rf-help d-block mt-2 mb-3",
+                           "En Documentos, separe con | y escriba los días después de dos puntos. ",
+                           "Sin número se exigen ", .SOL_VIGENCIA_DOCUMENTO,
+                           " días desde la expedición; 0 acepta cualquier fecha.")
+              ),
+              class = "mt-3"
+            ),
+            racafeForms::racafeFormFooter(
+              racafeForms::racafeButtonDownload("plantilla_masiva", "Descargar plantilla",
+                                                icon = "file-excel", ns = ns),
+              racafeForms::racafeButton("procesar_masivo", "Crear y enviar solicitudes",
+                                        icon = "paper-plane", ns = ns)
+            )
           )
         )
       ),
       column(width = 6,
              racafeForms::racafePanel("Resultado del envío", uiOutput(ns("resultado_masivo"))))
     )
+  )
+}
+
+# Resumen de color y una fila por solicitud del archivo
+.sol_resultado_masivo_ui <- function(resultados) {
+  if (is.null(resultados)) {
+    return(p(class = "small", "Cargue el archivo para crear y enviar las solicitudes."))
+  }
+  enviadas <- sum(vapply(resultados, function(x) x$estado == "ENVIADO", logical(1)))
+  pendientes <- length(resultados) - enviadas
+  filas <- lapply(resultados, function(x) {
+    # Con código, la solicitud existe aunque el correo haya fallado
+    estado <- if (x$estado == "ENVIADO") {
+      tags$span(class = "text-success", "Enviada")
+    } else {
+      tags$span(class = "text-danger",
+                if (nzchar(x$codigo)) "Creada sin enviar" else "No creada")
+    }
+    list(x$fila, x$nombre, if (nzchar(x$codigo)) x$codigo else "—", estado, x$detalle)
+  })
+  tagList(
+    tagAppendAttributes(
+      racafeForms::racafeFormMessage(
+        sprintf("Procesadas: %d. Enviadas: %d. Con error: %d.", length(resultados), enviadas,
+                pendientes),
+        type = if (!pendientes) "success" else if (enviadas) "warning" else "error"
+      ),
+      class = "px-0"
+    ),
+    .sol_tabla_ui(c("#", "Tercero", "Solicitud", "Estado", "Detalle"), filas, largas = c(2L, 5L))
   )
 }
 
@@ -97,8 +167,9 @@ SolicitudesUI <- function(id) {
 .sol_compartir_ui <- function(resultado, ns) {
   if (is.null(resultado)) {
     return(tagList(
-      p("No se han creado solicitudes en esta sesión."),
-      p("Cree una solicitud para generar el enlace, el código QR y la vista previa del correo.")
+      p(class = "small", "No se han creado solicitudes en esta sesión."),
+      p(class = "small",
+        "Cree una solicitud para generar el enlace, el código QR y la vista previa del correo.")
     ))
   }
   enviado <- identical(resultado$estado_correo, "ENVIADO")
@@ -391,34 +462,26 @@ SolicitudesServer <- function(id, usuario, recarga) {
         fila <- .sol_fila_masiva(datos, i)
         cond <- .sol_validar(fila)
         if (any(cond)) {
-          return(list(fila = i, estado = "ERROR",
+          return(list(fila = i, nombre = fila$nombre, codigo = "", estado = "ERROR",
                       detalle = paste(names(cond)[cond], collapse = "; ")))
         }
+        codigo <- ""
         tryCatch({
-          resultado <- .sol_enviar(.sol_crear(fila, usuario()), usuario())
-          list(fila = i, estado = resultado$estado_correo, detalle = resultado$detalle_correo)
+          creada <- .sol_crear(fila, usuario())
+          codigo <- creada$codigo
+          resultado <- .sol_enviar(creada, usuario())
+          list(fila = i, nombre = fila$nombre, codigo = codigo, estado = resultado$estado_correo,
+               detalle = resultado$detalle_correo)
         }, error = function(e) {
-          list(fila = i, estado = "ERROR", detalle = conditionMessage(e))
+          list(fila = i, nombre = fila$nombre, codigo = codigo, estado = "ERROR",
+               detalle = conditionMessage(e))
         })
       })
       resultado_masivo(resultados)
       recarga(recarga() + 1L)
     }, ignoreInit = TRUE)
 
-    # Resumen del lote y detalle de errores
-    output$resultado_masivo <- renderUI({
-      resultados <- resultado_masivo()
-      if (is.null(resultados)) return(p("Cargue el archivo para crear y enviar las solicitudes."))
-      estados <- vapply(resultados, `[[`, character(1), "estado")
-      errores <- resultados[estados == "ERROR"]
-      tagList(racafeForms::racafeInfoGrid(
-                racafeForms::racafeInfoItem("Procesadas", length(resultados)),
-                racafeForms::racafeInfoItem("Correos enviados", sum(estados == "ENVIADO")),
-                racafeForms::racafeInfoItem("Con error", sum(estados == "ERROR"))
-              ),
-              if (length(errores)) tags$ul(lapply(errores, function(x) {
-                tags$li(paste("Fila", x$fila, "·", x$detalle))
-              })))
-    })
+    # Resumen del lote y detalle por fila
+    output$resultado_masivo <- renderUI(.sol_resultado_masivo_ui(resultado_masivo()))
   })
 }
