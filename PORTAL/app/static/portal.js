@@ -214,7 +214,7 @@
     const validity = card.querySelector('[data-document-validity]');
     if (validity) {
       validity.textContent = requirement.vigencia_dias
-        ? `Se acepta con máximo ${requirement.vigencia_dias} días de expedido.`
+        ? ` · máximo ${requirement.vigencia_dias} días de expedido`
         : '';
     }
     // Un archivo en proceso conserva su propio mensaje de validación
