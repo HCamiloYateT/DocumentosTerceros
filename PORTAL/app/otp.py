@@ -165,10 +165,10 @@ def _run_bridge(operation: str, *fields: str) -> dict[str, Any] | None:
     raise BridgeError("BRIDGE_ERROR")
 
 
-def _run_document_reader(code: str, requirement: str, path: Path) -> dict[str, Any]:
+def _run_document_reader(code: str, requirement: str, path: Path, *mode: str) -> dict[str, Any]:
     try:
         result = subprocess.run(
-            [RSCRIPT, str(DOCUMENT_READER_PATH), code, requirement, str(path)],
+            [RSCRIPT, str(DOCUMENT_READER_PATH), code, requirement, str(path), *mode],
             text=True, capture_output=True, timeout=90, check=False, env=os.environ.copy(),
         )
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -598,6 +598,32 @@ def save_form(
     return payload or {"message": "Formulario guardado correctamente."}
 
 
+async def _read_document(
+    code: str, requirement: str, request: Request, authorization: str | None, *mode: str
+) -> dict[str, Any]:
+    if requirement not in {"DOC_RUT", "DOC_CERL"}:
+        raise HTTPException(status_code=404, detail="El requisito documental no está disponible.")
+    # Las operaciones bloqueantes van a otro hilo para no congelar el portal
+    await run_in_threadpool(_require_session, authorization, code)
+    temporary = _safe_temporary(code, ".pdf")
+    try:
+        await _save_pdf_upload(request, temporary)
+        return await run_in_threadpool(_run_document_reader, code, requirement, temporary, *mode)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+@router.post("/solicitudes/{codigo}/requisitos/{requisito}/validar")
+async def validate_document(
+    codigo: str,
+    requisito: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    code = _request_code(codigo)
+    return await _read_document(code, requisito.strip().upper(), request, authorization, "VALIDAR")
+
+
 @router.post("/solicitudes/{codigo}/requisitos/{requisito}/archivo")
 async def save_document(
     codigo: str,
@@ -606,17 +632,9 @@ async def save_document(
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
     code = _request_code(codigo)
-    requirement = str(requisito).strip().upper()
-    if requirement not in {"DOC_RUT", "DOC_CERL"}:
-        raise HTTPException(status_code=404, detail="El requisito documental no está disponible.")
-    # Las operaciones bloqueantes van a otro hilo para no congelar el portal
-    await run_in_threadpool(_require_session, authorization, code)
-    temporary = _safe_temporary(code, ".pdf")
-    try:
-        await _save_pdf_upload(request, temporary)
-        payload = await run_in_threadpool(_run_document_reader, code, requirement, temporary)
-    finally:
-        temporary.unlink(missing_ok=True)
+    requirement = requisito.strip().upper()
+    # Se vuelve a validar al guardar: el servidor no confía en la validación previa del navegador
+    payload = await _read_document(code, requirement, request, authorization)
     _audit(code, f"DOCUMENTO_GUARDADO:{requirement}")
     return payload
 

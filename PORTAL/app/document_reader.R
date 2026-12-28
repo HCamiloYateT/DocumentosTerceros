@@ -1,7 +1,9 @@
 # Lectura documental y persistencia del expediente ----
 # Argumentos y dependencias del proceso
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 3L) stop("Uso: document_reader.R SOLICITUD REQUISITO PDF", call. = FALSE)
+if (!length(args) %in% 3:4) {
+  stop("Uso: document_reader.R SOLICITUD REQUISITO PDF [VALIDAR]", call. = FALSE)
+}
 
 required <- c("dplyr", "digest", "jsonlite", "openxlsx", "pdftools", "stringr", "tibble")
 missing <- required[!vapply(required, requireNamespace, logical(1), quietly = TRUE)]
@@ -114,7 +116,15 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
         "Representante Legal Suplente", nombres$pa, nombres$sa, nombres$pn, nombres$sn
     )
   }
-  if (!length(filas)) stop("No se encontraron representantes legales en el RUT.")
+  if (!length(filas)) {
+    # Solo una persona natural (casilla 24) puede no tener representantes: resumen sin filas
+    casilla <- which(stringr::str_detect(.rut_norm(lineas), "24\\.\\s*TIPO\\s*DE\\s*CONTRIBUYENTE"))
+    valor_24 <- .rut_norm(lineas[c(casilla, casilla + 1L, casilla + 2L)])
+    if (any(stringr::str_detect(valor_24, "PERSONA\\s+NATURAL"), na.rm = TRUE)) {
+      return(.admin_row("", "", 1L, "")[0L, ])
+    }
+    stop("No se encontraron representantes legales en el RUT.")
+  }
   dplyr::arrange(dplyr::bind_rows(filas), tipo_admin_codigo)
 }
 
@@ -241,6 +251,14 @@ resultado <- tryCatch(
     quit(save = "no", status = 2L, runLast = FALSE)
   }
 )
+
+# La validación previa informa el resultado sin guardar el documento
+if (identical(args[4L], "VALIDAR")) {
+  cat("JSON\n", jsonlite::toJSON(list(message = "Documento validado correctamente.",
+                                      administradores = nrow(resultado)), auto_unbox = TRUE), "\n",
+      sep = "")
+  quit(save = "no", runLast = FALSE)
+}
 
 # Guarda el documento y los metadatos de la extracción
 ruta_version <- GuardarDocumentoSolicitud(
