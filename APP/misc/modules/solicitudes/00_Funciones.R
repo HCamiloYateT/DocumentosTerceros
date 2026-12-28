@@ -53,14 +53,14 @@
                    PASAPORTE = "^(?=.*[0-9])[A-Z0-9]{5,15}$", "^$")
   if (!grepl(patron, documento$numero, perl = TRUE)) {
     return(switch(tipo,
-                  NIT = "Escriba un NIT válido, por ejemplo 900123456 o 900123456-8.",
-                  CC = "Escriba una cédula válida, solo números.",
-                  CE = "Escriba una cédula de extranjería válida, solo números.",
-                  PASAPORTE = "Escriba un pasaporte válido, solo letras y números.",
-                  "Seleccione un tipo de documento válido."))
+                  NIT = "NIT no válido",
+                  CC = "Cédula no válida",
+                  CE = "Cédula de extranjería no válida",
+                  PASAPORTE = "Pasaporte no válido",
+                  "Tipo de documento no válido"))
   }
   if (nzchar(documento$dv) && documento$dv != .sol_dv(documento$numero)) {
-    return("El dígito de verificación no corresponde al NIT.")
+    return("Dígito de verificación incorrecto")
   }
   TRUE
 }
@@ -68,7 +68,7 @@
 .sol_valida_correo <- function(valor) {
   patron <- "^[A-Z0-9_%+'-]+(\\.[A-Z0-9_%+'-]+)*@([A-Z0-9]([A-Z0-9-]*[A-Z0-9])?\\.)+[A-Z]{2,}$"
   if (grepl(patron, toupper(.sol_texto(valor)))) return(TRUE)
-  "Escriba un correo válido, por ejemplo nombre@empresa.com."
+  "Correo no válido"
 }
 
 # El celular es opcional; uno de otro país debe llevar su indicativo
@@ -77,7 +77,7 @@
   if (!nzchar(celular) || grepl("^(3[0-9]{9}|\\+(?!57)[1-9][0-9]{7,14})$", celular, perl = TRUE)) {
     return(TRUE)
   }
-  "Escriba un celular de 10 dígitos que empiece por 3, o con + e indicativo si es de otro país."
+  "Celular no válido"
 }
 
 # Tabla de requisitos: consecutivo, nombre, casilla para incluirlo y días de vigencia

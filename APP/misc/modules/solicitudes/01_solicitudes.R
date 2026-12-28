@@ -12,6 +12,7 @@
           racafeForms::racafeForm(
             id = "solicitud_individual", ns = ns, variant = "plain",
             racafeForms::racafeInputText("nombre", "Nombre completo o razón social",
+                                         placeholder = "Empresa Ejemplo SAS",
                                          required = TRUE, ns = ns),
             racafeForms::racafeFormRow(
               columns = 2, responsive = "auto",
@@ -19,13 +20,16 @@
                                              choices = .SOL_TIPOS_DOCUMENTO, selected = "NIT",
                                              empty = FALSE, ns = ns),
               racafeForms::racafeInputText("numero_documento", "Número de documento",
+                                           placeholder = .SOL_EJEMPLOS_DOCUMENTO[["NIT"]],
                                            required = TRUE, ns = ns)
             ),
             racafeForms::racafeFormRow(
               columns = 2, responsive = "auto",
               racafeForms::racafeInputText("correo", "Correo electrónico", type = "email",
+                                           placeholder = "nombre@empresa.com",
                                            required = TRUE, ns = ns),
-              racafeForms::racafeInputText("celular", "Celular", type = "tel", ns = ns)
+              racafeForms::racafeInputText("celular", "Celular", type = "tel",
+                                           placeholder = "3001234567", ns = ns)
             ),
             tagAppendAttributes(
               racafeForms::racafeFormGroup(title = "Documentos a incluir",
@@ -158,17 +162,34 @@ SolicitudesServer <- function(id, usuario, recarga) {
     enviando_correo <- reactiveVal(FALSE)
     loader_correo <- racafeShiny::racafeLoader(session, type = "enviar", text = "Enviando correo…")
 
-    # Muestra el error debajo de cada campo y lo actualiza al corregirlo
-    validacion <- racafeForms::racafeFormValidation(
-      input, form = .sol_individual_ui(session$ns), session = session,
-      rules = list(
-        numero_documento = function(valor, valores) {
-          .sol_valida_documento(.sol_texto(valores$tipo_documento), valor)
-        },
-        correo = function(valor, valores) .sol_valida_correo(valor),
-        celular = function(valor, valores) .sol_valida_celular(valor)
-      )
+    # Al crear, muestra debajo de cada campo todos los errores, incluidos los obligatorios
+    formulario <- .sol_individual_ui(session$ns)
+    reglas <- list(
+      numero_documento = function(valor, valores) {
+        .sol_valida_documento(.sol_texto(valores$tipo_documento), valor)
+      },
+      correo = function(valor, valores) .sol_valida_correo(valor),
+      celular = function(valor, valores) .sol_valida_celular(valor)
     )
+    validacion <- racafeForms::racafeFormValidation(input, form = formulario, session = session,
+                                                    rules = reglas)
+
+    # Mientras se digita, solo muestra errores de campos con contenido. Prioridad menor: debe
+    # ejecutarse después del validador, que limpia los mensajes antes del primer intento
+    observe({
+      if (validacion$attempted()) return(invisible(NULL))
+      resultado <- racafeForms::racafeValidateForm(input, formulario, rules = reglas)
+      con_texto <- vapply(resultado$values[resultado$pending],
+                          function(valor) nzchar(.sol_texto(valor)), logical(1))
+      resultado$pending <- resultado$pending[con_texto]
+      racafeForms::racafeShowValidation(session, resultado, focus = FALSE)
+    }, priority = -1)
+
+    # El ejemplo del número corresponde al tipo de documento elegido
+    observeEvent(input$tipo_documento, {
+      updateTextInput(session, "numero_documento",
+                      placeholder = .SOL_EJEMPLOS_DOCUMENTO[[input$tipo_documento]])
+    }, ignoreInit = TRUE)
 
     # Registra como envío la copia del enlace o del código QR
     registrar_copia <- function(resultado_copia, tipo) {
