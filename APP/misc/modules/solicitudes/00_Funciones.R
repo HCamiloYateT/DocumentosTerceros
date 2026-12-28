@@ -21,28 +21,50 @@
 # Entero de un valor capturado, faltante si no es un número
 .sol_entero <- function(x) suppressWarnings(as.integer(x %||% NA))
 
-# Una fila por requisito: casilla y, si es un documento, días de vigencia
+# Tabla de requisitos: nombre, casilla para incluirlo y, si es un documento, días de vigencia
 .sol_documentos_ui <- function(requisitos, input, ns) {
-  lapply(seq_len(nrow(requisitos)), function(i) {
-    codigo <- requisitos$CodigoRequisito[i]
-    id_doc <- paste0("doc_", codigo)
-    id_vig <- paste0("vig_", codigo)
-    racafeForms::racafeFormRow(
-      columns = 2, responsive = "auto",
-      racafeForms::racafeInputCheckbox(id_doc, requisitos$NombreRequisito[i],
-                                       value = input[[id_doc]] %||% TRUE, ns = ns),
-      if (requisitos$TipoRequisito[i] == "DOCUMENTO") {
-        conditionalPanel(
-          sprintf("input['%s']", id_doc), ns = ns,
-          racafeForms::racafeInputNumeric(id_vig, "Máximo de días desde la expedición",
-                                          value = input[[id_vig]] %||% .SOL_VIGENCIA_DOCUMENTO,
-                                          format = "integer", min = 0,
-                                          max = .SOL_MAX_VIGENCIA_DOCUMENTO,
-                                          help = "0 acepta cualquier fecha.", ns = ns)
-        )
-      }
+  filas <- lapply(seq_len(nrow(requisitos)), function(i) {
+    nombre <- requisitos$NombreRequisito[i]
+    id_doc <- paste0("doc_", requisitos$CodigoRequisito[i])
+    id_vig <- paste0("vig_", requisitos$CodigoRequisito[i])
+    tags$tr(
+      tags$td(class = "align-middle", nombre),
+      tags$td(class = "align-middle text-center",
+              racafeForms::racafeInputCheckbox(id_doc,
+                                               tags$span(class = "sr-only", "Incluir", nombre),
+                                               value = input[[id_doc]] %||% TRUE, ns = ns)),
+      tags$td(
+        class = "align-middle",
+        if (requisitos$TipoRequisito[i] == "DOCUMENTO") {
+          conditionalPanel(
+            sprintf("input['%s']", id_doc), ns = ns,
+            racafeForms::racafeInputNumeric(id_vig, paste("Vigencia en días de", nombre),
+                                            value = input[[id_vig]] %||% .SOL_VIGENCIA_DOCUMENTO,
+                                            format = "integer", min = 0,
+                                            max = .SOL_MAX_VIGENCIA_DOCUMENTO, ns = ns)
+          )
+        } else tags$div(class = "text-right", "No aplica")
+      )
     )
   })
+  tabla <- tags$table(
+    class = "rf-table",
+    tags$thead(tags$tr(tags$th(scope = "col", "Documento"),
+                       tags$th(scope = "col", class = "text-center text-nowrap", "Incluir"),
+                       tags$th(scope = "col", class = "text-right text-nowrap",
+                               "Vigencia (días)"))),
+    tags$tbody(filas)
+  )
+  # Los encabezados reemplazan las etiquetas, que quedan solo para lectores de pantalla
+  tabla <- htmltools::tagQuery(tabla)$
+    find("label")$addClass("mb-0")$resetSelected()$
+    find(".control-label")$addClass("sr-only")$resetSelected()$
+    find(".form-group")$addClass("mb-0")$allTags()
+  tagList(
+    tags$div(class = "rf-summary-table", tabla),
+    tags$small(class = "rf-help d-block mt-2 mb-3",
+               "Vigencia: máximo de días desde la expedición. 0 acepta cualquier fecha.")
+  )
 }
 
 # Convierte los datos capturados al contrato de terceros

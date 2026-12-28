@@ -27,8 +27,11 @@
                                            required = TRUE, ns = ns),
               racafeForms::racafeInputText("celular", "Celular", type = "tel", ns = ns)
             ),
-            racafeForms::racafeFormGroup(title = "Documentos a incluir",
-                                         uiOutput(ns("documentos"))),
+            tagAppendAttributes(
+              racafeForms::racafeFormGroup(title = "Documentos a incluir",
+                                           uiOutput(ns("documentos"))),
+              class = "mt-3"
+            ),
             racafeForms::racafeInputNumeric("vigencia_dias", "Vigencia del enlace en días",
                                             value = DOCUMENTOS_VIGENCIA_DIAS, format = "integer",
                                             min = 1, max = 30, ns = ns),
