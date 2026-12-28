@@ -18,10 +18,31 @@
   trimws(as.character(x[1L]))
 }
 
-# Requisitos en el formato que espera el selector
-.sol_requisitos_disponibles <- function() {
-  requisitos <- ListarRequisitosDisponibles()
-  stats::setNames(requisitos$CodigoRequisito, requisitos$NombreRequisito)
+# Entero de un valor capturado, faltante si no es un número
+.sol_entero <- function(x) suppressWarnings(as.integer(x %||% NA))
+
+# Una fila por requisito: casilla y, si es un documento, días de vigencia
+.sol_documentos_ui <- function(requisitos, input, ns) {
+  lapply(seq_len(nrow(requisitos)), function(i) {
+    codigo <- requisitos$CodigoRequisito[i]
+    id_doc <- paste0("doc_", codigo)
+    id_vig <- paste0("vig_", codigo)
+    racafeForms::racafeFormRow(
+      columns = 2, responsive = "auto",
+      racafeForms::racafeInputCheckbox(id_doc, requisitos$NombreRequisito[i],
+                                       value = input[[id_doc]] %||% TRUE, ns = ns),
+      if (requisitos$TipoRequisito[i] == "DOCUMENTO") {
+        conditionalPanel(
+          sprintf("input['%s']", id_doc), ns = ns,
+          racafeForms::racafeInputNumeric(id_vig, "Máximo de días desde la expedición",
+                                          value = input[[id_vig]] %||% .SOL_VIGENCIA_DOCUMENTO,
+                                          format = "integer", min = 0,
+                                          max = .SOL_MAX_VIGENCIA_DOCUMENTO,
+                                          help = "0 acepta cualquier fecha.", ns = ns)
+        )
+      }
+    )
+  })
 }
 
 # Convierte los datos capturados al contrato de terceros
@@ -45,10 +66,13 @@
   format(fecha, "%d/%m/%Y %I:%M %p", tz = "America/Bogota")
 }
 
-# Nombres visibles de los requisitos
-.sol_nombres_documentos <- function(codigos) {
+# Nombres visibles de los requisitos, con la vigencia exigida
+.sol_nombres_documentos <- function(codigos, vigencias = integer()) {
   requisitos <- ListarRequisitosDisponibles()
   nombres <- requisitos$NombreRequisito[match(codigos, requisitos$CodigoRequisito)]
+  dias <- unname(vigencias[codigos])
+  nombres <- ifelse(!is.na(nombres) & !is.na(dias) & dias > 0L,
+                    sprintf("%s (máximo %d días de expedido)", nombres, dias), nombres)
   unique(nombres[!is.na(nombres)])
 }
 
@@ -70,7 +94,7 @@
         texto = "Para continuar con el proceso, diligencie o adjunte los siguientes documentos:"
       ),
       list(tipo = "lista", titulo = "Documentos requeridos:",
-           items = .sol_nombres_documentos(datos$documentos)),
+           items = .sol_nombres_documentos(datos$documentos, datos$vigencias)),
       list(tipo = "parrafo", texto = "Ingrese a la solicitud mediante el siguiente enlace:"),
       list(tipo = "boton", etiqueta = "Abrir solicitud de documentación", enlace = enlace),
       list(tipo = "destacado",
@@ -129,7 +153,8 @@
 # Crea tercero y solicitud, y prepara lo necesario para compartirla
 .sol_crear <- function(datos, usuario) {
   tercero <- CrearTercero(.sol_datos_tercero(datos), usuario)
-  codigo <- CrearSolicitud(tercero, "VINCULACION", usuario, datos$documentos)
+  codigo <- CrearSolicitud(tercero, "VINCULACION", usuario, datos$documentos,
+                           datos$vigencias)
   enlace <- ConstruirEnlaceSolicitud(codigo)
   vencimiento <- .sol_formatear_vencimiento(
     as.POSIXct(Sys.time(), tz = "UTC") + as.difftime(datos$vigencia_dias, units = "days")
@@ -189,12 +214,19 @@
 
 # Datos del formulario individual
 .sol_datos_individuales <- function(input) {
+  requisitos <- ListarRequisitosDisponibles()
+  incluidos <- vapply(requisitos$CodigoRequisito,
+                      function(x) isTRUE(input[[paste0("doc_", x)]]), logical(1))
+  requisitos <- requisitos[incluidos, ]
+  con_vigencia <- requisitos$CodigoRequisito[requisitos$TipoRequisito == "DOCUMENTO"]
   list(nombre = .sol_texto(input$nombre),
        tipo_documento = .sol_texto(input$tipo_documento),
        numero_documento = .sol_texto(input$numero_documento),
        correo = tolower(.sol_texto(input$correo)),
        celular = .sol_texto(input$celular),
-       documentos = input$documentos,
+       documentos = requisitos$CodigoRequisito,
+       vigencias = vapply(con_vigencia, function(x) .sol_entero(input[[paste0("vig_", x)]]),
+                          integer(1)),
        vigencia_dias = suppressWarnings(as.integer(input$vigencia_dias)))
 }
 
@@ -207,7 +239,9 @@
     "El correo no es válido" = !grepl("^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$",
                                       datos$correo),
     "Seleccione al menos un documento" = !length(datos$documentos),
-    "La vigencia debe estar entre 1 y 30 días" = is.na(datos$vigencia_dias) ||
+    "Los días desde la expedición deben estar entre 0 y 365" = anyNA(datos$vigencias) ||
+      any(datos$vigencias < 0L | datos$vigencias > .SOL_MAX_VIGENCIA_DOCUMENTO),
+    "La vigencia del enlace debe estar entre 1 y 30 días" = is.na(datos$vigencia_dias) ||
       datos$vigencia_dias < 1L || datos$vigencia_dias > 30L
   )
 }
@@ -230,11 +264,20 @@
 .sol_fila_masiva <- function(datos, i) {
   valor_documentos <- as.character(datos$Documentos[i] %||% "")
   tokens <- toupper(trimws(unlist(strsplit(valor_documentos, "[|,;]"))))
-  alias <- unname(.SOL_MAPA_DOCUMENTOS[tokens[tokens %in% names(.SOL_MAPA_DOCUMENTOS)]])
-  disponibles <- unname(.sol_requisitos_disponibles())
-  directos <- tokens[tokens %in% disponibles]
-  documentos <- unique(c(alias, directos))
-  if (!length(documentos)) documentos <- disponibles
+  # Cada documento admite sus días de vigencia después de dos puntos: RUT:30
+  nombres <- trimws(sub(":.*$", "", tokens))
+  codigos <- ifelse(nombres %in% names(.SOL_MAPA_DOCUMENTOS),
+                    unname(.SOL_MAPA_DOCUMENTOS[nombres]), nombres)
+  dias <- ifelse(grepl(":", tokens), .sol_entero(sub("^[^:]*:", "", tokens)),
+                 .SOL_VIGENCIA_DOCUMENTO)
+  requisitos <- ListarRequisitosDisponibles()
+  documentos <- unique(codigos[codigos %in% requisitos$CodigoRequisito])
+  if (!length(documentos)) documentos <- requisitos$CodigoRequisito
+  con_vigencia <- intersect(documentos,
+                            requisitos$CodigoRequisito[requisitos$TipoRequisito == "DOCUMENTO"])
+  posicion <- match(con_vigencia, codigos)
+  vigencias <- stats::setNames(ifelse(is.na(posicion), .SOL_VIGENCIA_DOCUMENTO, dias[posicion]),
+                               con_vigencia)
   vigencia <- suppressWarnings(as.integer(datos$VigenciaDias[i] %||% DOCUMENTOS_VIGENCIA_DIAS))
   if (is.na(vigencia)) vigencia <- DOCUMENTOS_VIGENCIA_DIAS
   list(nombre = .sol_texto(datos$Nombre[i]),
@@ -242,7 +285,7 @@
        numero_documento = .sol_texto(datos$NumeroDocumento[i]),
        correo = tolower(.sol_texto(datos$Correo[i])),
        celular = if ("Celular" %in% names(datos)) .sol_texto(datos$Celular[i]) else "",
-       documentos = unique(documentos), vigencia_dias = vigencia)
+       documentos = documentos, vigencias = vigencias, vigencia_dias = vigencia)
 }
 
 # Notifica cada condición incumplida

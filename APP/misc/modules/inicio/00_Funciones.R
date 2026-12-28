@@ -77,7 +77,9 @@
                                                    units = "days"))))
   }
   datos <- list(nombre = tercero$NombreRazonSocial, correo = tercero$CorreoContacto,
-                documentos = requisitos$CodigoRequisito, vigencia_dias = vigencia_dias)
+                documentos = requisitos$CodigoRequisito,
+                vigencias = stats::setNames(requisitos$VigenciaDias, requisitos$CodigoRequisito),
+                vigencia_dias = vigencia_dias)
   enlace <- ConstruirEnlaceSolicitud(codigo_solicitud)
   vence <- if (is.na(solicitud$VenceEn)) {
     as.POSIXct(Sys.time(), tz = "UTC") + as.difftime(vigencia_dias, units = "days")

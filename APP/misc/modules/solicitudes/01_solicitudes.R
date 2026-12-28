@@ -27,10 +27,8 @@
                                            required = TRUE, ns = ns),
               racafeForms::racafeInputText("celular", "Celular", type = "tel", ns = ns)
             ),
-            racafeForms::racafeInputSelect("documentos", "Documentos a incluir",
-                                           choices = .sol_requisitos_disponibles(),
-                                           selected = unname(.sol_requisitos_disponibles()),
-                                           multiple = TRUE, empty = FALSE, gender = "m", ns = ns),
+            racafeForms::racafeFormGroup(title = "Documentos a incluir",
+                                         uiOutput(ns("documentos"))),
             racafeForms::racafeInputNumeric("vigencia_dias", "Vigencia del enlace en días",
                                             value = DOCUMENTOS_VIGENCIA_DIAS, format = "integer",
                                             min = 1, max = 30, ns = ns),
@@ -61,7 +59,9 @@
                                        max_size = .SOL_MAX_ARCHIVO,
                                        help = "Máximo 100 solicitudes por archivo.", ns = ns),
           p("Columnas: Nombre, TipoDocumento, NumeroDocumento, Correo, Celular, Documentos ",
-            "y VigenciaDias. ", "Separe varios documentos con |."),
+            "y VigenciaDias (del enlace). Separe varios documentos con | e indique los días ",
+            "máximos desde la expedición con dos puntos: RUT:30|CERL:60|HABEAS. ",
+            "Sin número se exigen ", .SOL_VIGENCIA_DOCUMENTO, " días; 0 acepta cualquier fecha."),
           racafeForms::racafeFormFooter(
             racafeForms::racafeButtonDownload("plantilla_masiva", "Descargar plantilla",
                                               icon = "file-excel", ns = ns),
@@ -147,6 +147,7 @@ SolicitudesUI <- function(id) {
 SolicitudesServer <- function(id, usuario, recarga) {
   moduleServer(id, function(input, output, session) {
     # Estado del módulo
+    requisitos <- reactiveVal(ListarRequisitosDisponibles())
     pendiente_individual <- reactiveVal(NULL)
     solicitud_activa <- reactiveVal(NULL)
     pendiente_masivo <- reactiveVal(NULL)
@@ -169,14 +170,12 @@ SolicitudesServer <- function(id, usuario, recarga) {
       invisible(NULL)
     }
 
-    # Mantiene los requisitos al día sin perder la selección
-    observeEvent(recarga(), {
-      opciones <- .sol_requisitos_disponibles()
-      seleccion <- intersect(input$documentos %||% character(), unname(opciones))
-      if (!length(seleccion)) seleccion <- unname(opciones)
-      racafeForms::racafeUpdateSelect(session, "documentos", choices = opciones,
-                                      selected = seleccion)
-    }, ignoreInit = FALSE)
+    # Mantiene los requisitos al día sin perder lo elegido; solo redibuja si cambian
+    observeEvent(recarga(), requisitos(ListarRequisitosDisponibles()))
+    output$documentos <- renderUI({
+      disponibles <- requisitos()
+      isolate(.sol_documentos_ui(disponibles, input, session$ns))
+    })
 
     # Panel de la solicitud activa
     output$compartir_individual <- renderUI(.sol_compartir_ui(solicitud_activa(), session$ns))
@@ -311,7 +310,7 @@ SolicitudesServer <- function(id, usuario, recarga) {
         plantilla <- data.frame(
           Nombre = "Empresa Ejemplo SAS", TipoDocumento = "NIT", NumeroDocumento = "900123456",
           Correo = "correo@empresa.com", Celular = "3001234567",
-          Documentos = "RUT|CERL|HABEAS", VigenciaDias = 7
+          Documentos = "RUT:30|CERL:60|HABEAS", VigenciaDias = 7
         )
         openxlsx::write.xlsx(plantilla, file, overwrite = TRUE)
       }

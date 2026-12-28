@@ -227,8 +227,9 @@ ListarRequisitosDisponibles <- function() {
   activos <- formularios[vapply(formularios, function(x) isTRUE(x$activo), logical(1))]
   catalogo <- if (length(activos)) {
     tibble::tibble(
-      CodigoRequisito = vapply(activos, `[[`, character(1), "codigo"), TipoRequisito = "FORMULARIO",
-      NombreRequisito = vapply(activos, `[[`, character(1), "nombre"), Obligatorio = TRUE,
+      CodigoRequisito = unname(vapply(activos, `[[`, character(1), "codigo")),
+      TipoRequisito = "FORMULARIO",
+      NombreRequisito = unname(vapply(activos, `[[`, character(1), "nombre")), Obligatorio = TRUE,
       RequiereFirma = TRUE
     )
   } else .REQUISITOS_BASE[0, , drop = FALSE]

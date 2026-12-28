@@ -240,17 +240,63 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
   dplyr::distinct(dplyr::bind_rows(filas), tipo_admin_codigo, num_id, .keep_all = TRUE)
 }
 
+# Identidad y vigencia ----
+# Etiquetas propias de cada documento y de su fecha de expedición, sin tildes
+.documentos <- list(
+  DOC_RUT = list(nombre = "RUT de la DIAN",
+                 identidad = "24\\. ?TIPO DE CONTRIBUYENTE|98\\. ?REPRESENTACION",
+                 fecha = "FECHA (?:DE )?GENERACION (?:DEL )?DOCUMENTO PDF"),
+  DOC_CERL = list(nombre = "certificado de existencia y representación legal",
+                  identidad = "CERTIFICADO DE EXISTENCIA Y REPRESENTACION LEGAL",
+                  fecha = "FECHA (?:DE )?EXPEDICION")
+)
+.meses <- c("ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO",
+            "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE")
+
+# Fecha que sigue a la etiqueta: 2026-01-31, 31/01/2026 o 31 de enero de 2026
+.fecha_expedicion <- function(texto, etiqueta) {
+  formatos <- paste0("(\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}|\\d{1,2}[-/]\\d{1,2}[-/]\\d{4}|",
+                     "\\d{1,2} DE [A-Z]+ DEL? \\d{4})")
+  valor <- stringr::str_match(texto, paste0(etiqueta, " ?:? ?", formatos))[1L, 2L]
+  partes <- stringr::str_split(valor, "[-/]| DEL? ")[[1L]]
+  if (length(partes) != 3L) return(as.Date(NA))
+  if (partes[[2L]] %in% .meses) partes[[2L]] <- match(partes[[2L]], .meses)
+  if (nchar(partes[[1L]]) == 4L) partes <- rev(partes)
+  as.Date(paste(partes, collapse = "-"), format = "%d-%m-%Y")
+}
+
+# Detiene la lectura si no es el documento pedido o superó los días exigidos
+.validar_documento <- function(path, codigo, vigencia) {
+  documento <- .documentos[[codigo]]
+  if (is.null(documento)) stop("El requisito no tiene lector configurado.")
+  texto <- .cerl_norm(paste(pdftools::pdf_text(path), collapse = " "))
+  if (!nzchar(texto)) stop("El documento no contiene texto extraíble.")
+  if (!stringr::str_detect(texto, documento$identidad)) {
+    stop("El archivo no corresponde a un ", documento$nombre, ".")
+  }
+  if (is.na(vigencia) || vigencia == 0L) return(invisible(TRUE))
+  fecha <- .fecha_expedicion(texto, documento$fecha)
+  if (is.na(fecha)) stop("No se encontró la fecha de expedición del documento.")
+  dias <- as.integer(as.Date(Sys.time(), tz = "America/Bogota") - fecha)
+  if (dias < 0L) stop("La fecha de expedición del documento es posterior a hoy.")
+  if (dias > vigencia) {
+    stop("El documento se expidió el ", format(fecha, "%d/%m/%Y"), " (hace ", dias,
+         " días). Se aceptan máximo ", vigencia, ".")
+  }
+  invisible(TRUE)
+}
+
 # Ejecución ----
-# Extrae los datos e informa al portal los errores de lectura
-resultado <- tryCatch(
-  if (identical(codigo_requisito, "DOC_RUT")) .leer_rut(pdf_path) else
-    if (identical(codigo_requisito, "DOC_CERL")) .leer_cerl(pdf_path) else
-      stop("El requisito no tiene lector configurado."),
-  error = function(e) {
+# Comprueba el documento, extrae los datos e informa al portal los errores de lectura
+resultado <- tryCatch({
+  requisitos <- ListarRequisitosSolicitudes(codigo_solicitud)
+  vigencia <- requisitos$VigenciaDias[match(codigo_requisito, requisitos$CodigoRequisito)]
+  .validar_documento(pdf_path, codigo_requisito, vigencia)
+  if (identical(codigo_requisito, "DOC_RUT")) .leer_rut(pdf_path) else .leer_cerl(pdf_path)
+}, error = function(e) {
     cat("ERROR\nEXTRACTION_FAILED\n", conditionMessage(e), "\n", sep = "")
     quit(save = "no", status = 2L, runLast = FALSE)
-  }
-)
+  })
 
 # La validación previa informa el resultado sin guardar el documento
 if (identical(args[4L], "VALIDAR")) {

@@ -1,13 +1,16 @@
 """Flujo portal-RDS con datos temporales y sin correo. Uso: python -m unittest tests/test_flujo.py"""
 import asyncio
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 RAIZ = Path(__file__).resolve().parents[2]
 DATOS = tempfile.TemporaryDirectory(prefix="documentos-prueba-")
@@ -24,7 +27,8 @@ CARGA = f"""
 suppressMessages(library(dplyr)); .ruta_app <- "{RAIZ.as_posix()}/APP"
 for (f in c("config/00_config.R", "datos/00_contratos.R", "datos/01_persistencia.R",
             "datos/02_comunicaciones.R", "modules/formularios/00_Constantes.R",
-            "modules/formularios/00_Funciones.R")) source(file.path(.ruta_app, "misc", f))
+            "modules/formularios/00_Funciones.R", "modules/solicitudes/00_Constantes.R",
+            "modules/solicitudes/00_Funciones.R")) source(file.path(.ruta_app, "misc", f))
 """
 SEMILLA = """
 InicializarPersistenciaDocumentos(); InicializarCatalogoFormularios()
@@ -45,17 +49,23 @@ def r(codigo):
     return subprocess.run(["Rscript", "-e", CARGA + codigo], capture_output=True, text=True)
 
 
+def pdf(lineas):
+    salida = io.BytesIO()
+    lienzo = canvas.Canvas(salida)
+    lienzo.setFont("Courier", 8)
+    for i, linea in enumerate(lineas):
+        lienzo.drawString(20, 800 - 12 * i, linea)
+    lienzo.save()
+    return salida.getvalue()
+
+
 class FlujoTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         resultado = r(SEMILLA)
         assert resultado.returncode == 0, resultado.stderr
         cls.rut = Path(DATOS.name) / "rut.pdf"
-        lienzo = canvas.Canvas(str(cls.rut))
-        lienzo.setFont("Courier", 8)
-        for i, linea in enumerate(RUT):
-            lienzo.drawString(20, 800 - 12 * i, linea)
-        lienzo.save()
+        cls.rut.write_bytes(pdf(RUT))
         cls.cliente = TestClient(app)
 
     def enviar(self, codigo, ruta, **datos):
@@ -122,6 +132,66 @@ class FlujoTest(unittest.TestCase):
         detalle = otp._run_bridge("request", SOLO_RUT)
         self.assertEqual(detalle["requisitos"][0]["administradores"], 0)
         self.assertTrue(otp._package_request(SOLO_RUT).is_file())
+
+    def test_identidad_y_vigencia(self):
+        codigo = r("""
+          t <- ListarTerceros()$CodigoTercero[1]
+          s <- CrearSolicitud(t, "VINCULACION", "U", c("DOC_RUT", "DOC_CERL"),
+                              c(DOC_RUT = 30, DOC_CERL = 60))
+          RegistrarEnvioSolicitud(s, "U"); cat(s)""").stdout.strip()
+        hoy = datetime.now(ZoneInfo("America/Bogota")).date()
+        meses = ("enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre "
+                 "diciembre").split()
+        largo = lambda f: f"{f.day} de {meses[f.month - 1]} de {f.year}"  # noqa: E731
+        rut = lambda dias: RUT + [  # noqa: E731
+            f"Fecha generación documento PDF: {hoy - timedelta(dias):%d-%m-%Y} 05:33:49PM"]
+        cerl = lambda fecha: [  # noqa: E731
+            "CÁMARA DE COMERCIO DE BOGOTÁ", "CERTIFICADO DE EXISTENCIA Y REPRESENTACIÓN LEGAL",
+            f"Fecha Expedición: {fecha} Hora: 10:32:11", "NOMBRAMIENTOS",
+            "REPRESENTANTE LEGAL", "PEREZ GOMEZ JUAN C.C. No. 10203040"]
+        d60, d61 = hoy - timedelta(60), hoy - timedelta(61)
+        casos = (
+            ("DOC_RUT", rut(0), ""), ("DOC_RUT", rut(30), ""),
+            ("DOC_RUT", rut(31), "(hace 31 días). Se aceptan máximo 30."),
+            ("DOC_RUT", rut(-1), "posterior a hoy"), ("DOC_RUT", RUT, "No se encontró la fecha"),
+            ("DOC_RUT", cerl(largo(hoy)), "no corresponde a un RUT"),
+            ("DOC_CERL", rut(0), "no corresponde a un certificado"),
+            ("DOC_CERL", cerl(largo(d60)), ""), ("DOC_CERL", cerl(f"{d60:%Y/%m/%d} -"), ""),
+            ("DOC_CERL", cerl(f"{d60:%d/%m/%Y} -"), ""),
+            ("DOC_CERL", cerl(largo(d61)), "Se aceptan máximo 60."))
+        for requisito, lineas, error in casos:
+            with self.subTest(requisito=requisito, error=error, lineas=lineas[-1]):
+                archivo = {"archivo": ("d.pdf", pdf(lineas), "application/pdf")}
+                respuesta = self.enviar(codigo, f"requisitos/{requisito}/validar", files=archivo)
+                self.assertEqual(respuesta.status_code, 422 if error else 200, respuesta.text)
+                self.assertIn(error, respuesta.text)
+        requisitos = otp._run_bridge("request", codigo)["requisitos"]
+        self.assertEqual([x["vigencia_dias"] for x in requisitos], [30, 60])
+
+    def test_vigencias_del_formulario_y_del_excel(self):
+        resultado = r("""
+          x <- .sol_datos_individuales(list(doc_DOC_RUT = TRUE, vig_DOC_RUT = 45,
+                                            doc_DOC_CERL = FALSE, doc_FORM_HABEAS = TRUE))
+          excel <- function(texto) .sol_fila_masiva(data.frame(Documentos = texto), 1L)
+          stopifnot(
+            identical(x$documentos, c("DOC_RUT", "FORM_HABEAS")),
+            identical(x$vigencias, c(DOC_RUT = 45L)),
+            all.equal(excel("RUT:0|CERL|HABEAS")$vigencias, c(DOC_RUT = 0, DOC_CERL = 30)),
+            is.na(excel("RUT:abc")$vigencias)
+          )""")
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_indice_anterior_sin_vigencia(self):
+        indice = Path(DATOS.name) / "indices" / "requisitos.rds"
+        contenido = indice.read_bytes()
+        try:
+            r(f'x <- readRDS("{indice}"); x$VigenciaDias <- NULL; saveRDS(x, "{indice}")')
+            self.assertEqual(self.cargar_rut(AMBAS).status_code, 200)
+            indice.write_bytes(contenido)
+            r(f'x <- readRDS("{indice}"); x$VigenciaDias <- NULL; saveRDS(x, "{indice}")')
+            self.assertIsNone(otp._run_bridge("request", AMBAS)["requisitos"][0]["vigencia_dias"])
+        finally:
+            indice.write_bytes(contenido)
 
     def test_lectura_no_ocupa_el_ciclo_de_eventos(self):
         def lector(*_):
