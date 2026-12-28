@@ -221,6 +221,12 @@ ListarCatalogoFormularios <- function() {
   catalogo
 }
 
+# Nombre en mayúscula inicial si viene todo en mayúsculas; conserva siglas como RUT
+.for_nombre_visible <- function(nombre) {
+  if (!grepl(" ", nombre) || nombre != toupper(nombre)) return(nombre)
+  paste0(substr(nombre, 1L, 1L), tolower(substring(nombre, 2L)))
+}
+
 # Documentos base y formularios activos que se pueden solicitar
 ListarRequisitosDisponibles <- function() {
   formularios <- ListarCatalogoFormularios()
@@ -229,8 +235,9 @@ ListarRequisitosDisponibles <- function() {
     tibble::tibble(
       CodigoRequisito = unname(vapply(activos, `[[`, character(1), "codigo")),
       TipoRequisito = "FORMULARIO",
-      NombreRequisito = unname(vapply(activos, `[[`, character(1), "nombre")), Obligatorio = TRUE,
-      RequiereFirma = TRUE
+      NombreRequisito = unname(vapply(activos, function(x) .for_nombre_visible(x$nombre),
+                                      character(1))),
+      Obligatorio = TRUE, RequiereFirma = TRUE
     )
   } else .REQUISITOS_BASE[0, , drop = FALSE]
   dplyr::bind_rows(dplyr::filter(.REQUISITOS_BASE, TipoRequisito != "FORMULARIO"), catalogo)

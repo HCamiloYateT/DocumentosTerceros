@@ -101,52 +101,59 @@ SolicitudesUI <- function(id) {
       p("Cree una solicitud para generar el enlace, el código QR y la vista previa del correo.")
     ))
   }
-  variante <- switch(resultado$estado_correo, ENVIADO = "success", ERROR = "danger", "warning")
-  enviar <- if (!identical(resultado$estado_correo, "ENVIADO")) {
-    racafeForms::racafeButton("enviar_correo", "Enviar correo", icon = "paper-plane", ns = ns)
-  }
-  racafeForms::racafeStack(
-    racafeForms::racafeInfoGrid(
-      racafeForms::racafeInfoItem("Solicitud", resultado$codigo),
-      racafeForms::racafeInfoItem("Vigencia", paste(resultado$vencimiento, "(hora de Colombia)"))
+  enviado <- identical(resultado$estado_correo, "ENVIADO")
+  enlace <- racafeForms::racafeInputReadOnly("enlace_solicitud", "Enlace", value = resultado$enlace,
+                                             copyable = TRUE, ns = ns, notify = FALSE)
+  # El título de la sección ya nombra el campo; la etiqueta queda para lectores de pantalla
+  enlace <- htmltools::tagQuery(enlace)$
+    find(".control-label")$addClass("sr-only")$resetSelected()$
+    find(".rf-readonly-label")$remove()$allTags()
+  # Un fallo de envío deja el código técnico en un detalle plegado
+  estado <- switch(
+    resultado$estado_correo,
+    ENVIADO = racafeForms::racafeFormMessage(resultado$detalle_correo, type = "success"),
+    ERROR = racafeForms::racafeFormMessage("No fue posible enviar el correo.", type = "error",
+                                           details = resultado$detalle_correo),
+    racafeForms::racafeFormMessage(resultado$detalle_correo, type = "warning")
+  )
+  # Mismo tamaño de letra que el formulario
+  tags$div(class = "rf-form--compact", racafeForms::racafeStack(
+    racafeForms::racafeActionBar(
+      left = tagList(tags$strong(class = "small font-weight-bold", resultado$codigo),
+                     tags$span(class = "small", "Vence", resultado$vencimiento,
+                               "(hora de Colombia)")),
+      right = racafeForms::racafeButton("nueva_solicitud", "Nueva solicitud", icon = "plus",
+                                        variant = "secondary", ns = ns)
     ),
     racafeForms::racafeDetailSection(
-      "Código QR",
-      tags$img(src = resultado$qr, alt = paste("QR", resultado$codigo), width = "180",
-               height = "180"),
+      "Correo",
+      tagAppendAttributes(estado, class = "px-0"),
       racafeForms::racafeActionBar(
-        left = tagList(
+        left = tags$span(class = "small", if (enviado) "Enviado a" else "Se enviará a",
+                         resultado$correo_destino),
+        right = tagList(
+          racafeForms::racafeButton("ver_correo", "Previsualizar correo", icon = "envelope",
+                                    variant = "secondary", ns = ns),
+          if (!enviado) racafeForms::racafeButton("enviar_correo", "Enviar correo",
+                                                  icon = "paper-plane", ns = ns)
+        )
+      )
+    ),
+    racafeForms::racafeDetailSection("Enlace", enlace),
+    racafeForms::racafeDetailSection(
+      "Código QR",
+      racafeForms::racafeActionBar(
+        left = tags$img(src = resultado$qr, alt = paste("QR", resultado$codigo), width = "180",
+                        height = "180"),
+        right = tagList(
           racafeForms::racafeCopyButton("copiar_qr", "Copiar QR", image = resultado$qr,
                                         notify = FALSE, ns = ns),
           racafeForms::racafeButton("ampliar_qr", "Ampliar QR", icon = "expand",
                                     variant = "secondary", ns = ns)
         )
       )
-    ),
-    racafeForms::racafeDetailSection(
-      "Enlace para compartir",
-      racafeForms::racafeInputReadOnly("enlace_solicitud", "Enlace", value = resultado$enlace,
-                                       copyable = TRUE, multiline = FALSE, ns = ns, notify = FALSE)
-    ),
-    racafeForms::racafeDetailSection(
-      "Correo",
-      racafeForms::racafeStatusBadge(resultado$estado_correo, variant = variante),
-      p(resultado$correo_destino),
-      p(resultado$detalle_correo),
-      racafeForms::racafeActionBar(
-        right = tagList(
-          racafeForms::racafeButton("ver_correo", "Previsualizar correo", icon = "envelope",
-                                    variant = "secondary", ns = ns),
-          enviar
-        )
-      )
-    ),
-    racafeForms::racafeActionBar(
-      right = racafeForms::racafeButton("nueva_solicitud", "Nueva solicitud", icon = "plus",
-                                        variant = "secondary", ns = ns)
-    ),
-    spacing = "compact"
-  )
+    )
+  ))
 }
 
 ## Server ----
@@ -212,6 +219,9 @@ SolicitudesServer <- function(id, usuario, recarga) {
       disponibles <- requisitos()
       isolate(.sol_documentos_ui(disponibles, input, session$ns))
     })
+
+    # Con una solicitud activa hay que pulsar Nueva solicitud antes de crear otra
+    observe(racafeForms::racafeToggle("crear_solicitud", is.null(solicitud_activa())))
 
     # Panel de la solicitud activa
     output$compartir_individual <- renderUI(.sol_compartir_ui(solicitud_activa(), session$ns))

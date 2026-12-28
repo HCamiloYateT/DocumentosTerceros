@@ -157,7 +157,8 @@
   nombres <- requisitos$NombreRequisito[match(codigos, requisitos$CodigoRequisito)]
   dias <- unname(vigencias[codigos])
   nombres <- ifelse(!is.na(nombres) & !is.na(dias) & dias > 0L,
-                    sprintf("%s (máximo %d días de expedido)", nombres, dias), nombres)
+                    sprintf("%s, con fecha de expedición no mayor a %d %s", nombres, dias,
+                            ifelse(dias == 1L, "día", "días")), nombres)
   unique(nombres[!is.na(nombres)])
 }
 
@@ -171,26 +172,35 @@
       list(tipo = "saludo", nombre = datos$nombre),
       list(tipo = "parrafo",
            texto = paste(
-             "Racafé & Cía. S.C.A. se encuentra realizando el proceso de creación o actualización",
-             "de su registro como tercero en nuestros sistemas."
+             "Racafé & Cía. S.C.A. adelanta el proceso de creación o actualización de su registro",
+             "como tercero. Para continuar, le solicitamos diligenciar o adjuntar los documentos",
+             "que se relacionan a continuación."
            )),
-      list(
-        tipo = "parrafo",
-        texto = "Para continuar con el proceso, diligencie o adjunte los siguientes documentos:"
-      ),
       list(tipo = "lista", titulo = "Documentos requeridos:",
            items = .sol_nombres_documentos(datos$documentos, datos$vigencias)),
-      list(tipo = "parrafo", texto = "Ingrese a la solicitud mediante el siguiente enlace:"),
+      list(tipo = "parrafo",
+           texto = paste(
+             "Para proteger su información, el ingreso requiere un código de verificación que",
+             "confirma la identidad del destinatario."
+           )),
+      # Mismos pasos y nombres de botones que muestra el portal
+      list(tipo = "lista", titulo = "Procedimiento de ingreso:",
+           items = c(
+             "Abra la solicitud mediante el botón incluido en este correo.",
+             paste0("Seleccione «Enviar código». El código, de seis dígitos, llegará en un correo ",
+                    "independiente a ", datos$correo, "."),
+             paste("Ingrese el código en la página para consultar, diligenciar y enviar los",
+                   "documentos. Si el código vence, seleccione «Reenviar código».")
+           )),
       list(tipo = "boton", etiqueta = "Abrir solicitud de documentación", enlace = enlace),
       list(tipo = "destacado",
-           texto = paste("Vigencia del enlace:", vencimiento, "(hora de Colombia).")),
-      list(
-        tipo = "parrafo",
-        texto = paste(
-          "El enlace es personal y no debe compartirse. Podrá solicitarse un código de",
-          "verificación enviado al correo registrado."
-        )
-      ),
+           texto = paste("Enlace disponible hasta:", vencimiento, "(hora de Colombia).")),
+      list(tipo = "parrafo",
+           texto = paste(
+             "El enlace y el código de verificación son personales e intransferibles. Le",
+             "solicitamos no compartirlos con otras personas."
+           )),
+      list(tipo = "parrafo", texto = "Agradecemos su atención y colaboración."),
       list(tipo = "parrafo", texto = "Cordialmente,")
     )
   )
