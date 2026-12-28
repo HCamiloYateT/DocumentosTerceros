@@ -8,5 +8,8 @@
 .SOL_MAPA_DOCUMENTOS <- c(RUT = "DOC_RUT", CERL = "DOC_CERL", HABEAS = "FORM_HABEAS",
                           HABEAS_DATA = "FORM_HABEAS", DOC_RUT = "DOC_RUT", DOC_CERL = "DOC_CERL",
                           FORM_HABEAS = "FORM_HABEAS")
+# Días máximos desde la expedición; 0 acepta cualquier fecha
+.SOL_VIGENCIA_DOCUMENTO <- 30L
+.SOL_MAX_VIGENCIA_DOCUMENTO <- 365L
 .SOL_MAX_ARCHIVO <- 10 * 1024^2
 .SOL_MAX_FILAS <- 100L

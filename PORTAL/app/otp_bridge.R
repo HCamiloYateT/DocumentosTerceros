@@ -372,6 +372,10 @@
            tipo = as.character(data$requisitos$TipoRequisito[[i]]),
            nombre = as.character(data$requisitos$NombreRequisito[[i]]),
            estado = as.character(data$requisitos$Estado[[i]]),
+           # Los índices anteriores no tienen vigencia exigida
+           vigencia_dias = if ("VigenciaDias" %in% names(data$requisitos)) {
+             data$requisitos$VigenciaDias[[i]]
+           } else NA_integer_,
            administradores = administrators)
     })
     payload <- list(

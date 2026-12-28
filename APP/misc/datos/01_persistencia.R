@@ -151,6 +151,8 @@ ListarSolicitudes <- function(actualizar_completitud = FALSE) {
 # Requisitos de todas las solicitudes o de una sola
 ListarRequisitosSolicitudes <- function(codigo_solicitud = NULL) {
   datos <- .LeerRDS(file.path(.RUTAS_DOCUMENTOS$indices, "requisitos.rds"), .RequisitosVacio)
+  # Las solicitudes anteriores a este campo no tienen vigencia exigida
+  if (!"VigenciaDias" %in% names(datos)) datos$VigenciaDias <- rep(NA_integer_, nrow(datos))
   .ValidarColumnas(datos, .RequisitosVacio(), "El índice de requisitos")
   if (!is.null(codigo_solicitud)) datos <- dplyr::filter(datos, CodigoSolicitud == codigo_solicitud)
   datos
@@ -190,8 +192,10 @@ CrearTercero <- function(datos, usuario) {
 }
 
 # Crea el expediente y sus índices; un error elimina la carpeta incompleta
+# vigencias: días máximos desde la expedición, con el código del requisito como nombre
 CrearSolicitud <- function(codigo_tercero, tipo_proceso, usuario,
-                           requisitos = ListarRequisitosDisponibles()$CodigoRequisito) {
+                           requisitos = ListarRequisitosDisponibles()$CodigoRequisito,
+                           vigencias = integer()) {
   codigo_tercero <- .ValidarCodigoRuta(codigo_tercero, "código de tercero")
   if (!tipo_proceso %in% c("VINCULACION", "ACTUALIZACION")) {
     stop("Tipo de proceso no válido.", call. = FALSE)
@@ -238,7 +242,8 @@ CrearSolicitud <- function(codigo_tercero, tipo_proceso, usuario,
     req <- dplyr::transmute(
       seleccion, CodigoSolicitud = codigo, CodigoRequisito, TipoRequisito, NombreRequisito,
       Obligatorio, RequiereFirma, Estado = "PENDIENTE", VersionVigente = NA_integer_,
-      RutaRelativa = NA_character_, ActualizadoEn = ahora
+      RutaRelativa = NA_character_, ActualizadoEn = ahora,
+      VigenciaDias = as.integer(unname(vigencias[CodigoRequisito]))
     )
 
     .EscribirRDSAtomico(solicitud, file.path(ruta, "solicitud.rds"))

@@ -211,6 +211,12 @@
     const complete = requirement.estado === 'COMPLETADO';
     badge.textContent = complete ? 'Completo' : 'Pendiente';
     badge.dataset.state = complete ? 'complete' : 'pending';
+    const validity = card.querySelector('[data-document-validity]');
+    if (validity) {
+      validity.textContent = requirement.vigencia_dias
+        ? ` · máximo ${requirement.vigencia_dias} días de expedido`
+        : '';
+    }
     // Un archivo en proceso conserva su propio mensaje de validación
     if (requirement.tipo === 'DOCUMENTO' && !selectedFiles.has(requirement.codigo)) {
       const hasCount = requirement.administradores !== null && requirement.administradores !== undefined &&

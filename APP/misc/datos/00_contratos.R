@@ -40,7 +40,7 @@
     CodigoSolicitud = character(), CodigoRequisito = character(), TipoRequisito = character(),
     NombreRequisito = character(), Obligatorio = logical(), RequiereFirma = logical(),
     Estado = character(), VersionVigente = integer(), RutaRelativa = character(),
-    ActualizadoEn = as.POSIXct(character(), tz = "UTC")
+    ActualizadoEn = as.POSIXct(character(), tz = "UTC"), VigenciaDias = integer()
   )
 }
 
