@@ -187,8 +187,8 @@
       list(tipo = "lista", titulo = "Procedimiento de ingreso:",
            items = c(
              "Abra la solicitud mediante el botón incluido en este correo.",
-             paste0("Seleccione **Enviar código**. El código, de seis dígitos, llegará en un correo ",
-                    "independiente a ", datos$correo, "."),
+             paste0("Seleccione **Enviar código**. El código, de seis dígitos, llegará en un ",
+                    "correo independiente a ", datos$correo, "."),
              paste("Ingrese el código en la página para consultar, diligenciar y enviar los",
                    "documentos. Si el código vence, seleccione **Reenviar código**.")
            )),
