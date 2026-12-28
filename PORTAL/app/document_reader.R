@@ -116,7 +116,15 @@ pdf_path <- normalizePath(args[[3L]], winslash = "/", mustWork = TRUE)
         "Representante Legal Suplente", nombres$pa, nombres$sa, nombres$pn, nombres$sn
     )
   }
-  if (!length(filas)) stop("No se encontraron representantes legales en el RUT.")
+  if (!length(filas)) {
+    # Solo una persona natural (casilla 24) puede no tener representantes: resumen sin filas
+    casilla <- which(stringr::str_detect(.rut_norm(lineas), "24\\.\\s*TIPO\\s*DE\\s*CONTRIBUYENTE"))
+    valor_24 <- .rut_norm(lineas[c(casilla, casilla + 1L, casilla + 2L)])
+    if (any(stringr::str_detect(valor_24, "PERSONA\\s+NATURAL"), na.rm = TRUE)) {
+      return(.admin_row("", "", 1L, "")[0L, ])
+    }
+    stop("No se encontraron representantes legales en el RUT.")
+  }
   dplyr::arrange(dplyr::bind_rows(filas), tipo_admin_codigo)
 }
 

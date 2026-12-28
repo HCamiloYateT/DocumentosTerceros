@@ -106,6 +106,23 @@ class FlujoTest(unittest.TestCase):
         documentos = Path(DATOS.name, "solicitudes", SOLO_FORM, "documentos")
         self.assertEqual(list(documentos.rglob("*.pdf")), [])
 
+    def test_rut_sin_representantes_solo_persona_natural(self):
+        casillas = "24. Tipo de contribuyente     25. Tipo de documento"
+        casos = (("Persona natural o sucesión ilíquida  2", 200), ("Persona jurídica  1", 422))
+        for tipo, estado in casos:
+            ruta = Path(DATOS.name) / "tipo.pdf"
+            lienzo = canvas.Canvas(str(ruta))
+            lienzo.setFont("Courier", 8)
+            lienzo.drawString(20, 800, casillas)
+            lienzo.drawString(20, 788, tipo)
+            lienzo.save()
+            archivo = {"archivo": ("rut.pdf", ruta.read_bytes(), "application/pdf")}
+            respuesta = self.enviar(SOLO_RUT, "requisitos/DOC_RUT/archivo", files=archivo)
+            self.assertEqual(respuesta.status_code, estado, respuesta.text)
+        detalle = otp._run_bridge("request", SOLO_RUT)
+        self.assertEqual(detalle["requisitos"][0]["administradores"], 0)
+        self.assertTrue(otp._package_request(SOLO_RUT).is_file())
+
     def test_lectura_no_ocupa_el_ciclo_de_eventos(self):
         def lector(*_):
             with self.assertRaises(RuntimeError):

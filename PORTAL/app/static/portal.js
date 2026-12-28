@@ -217,11 +217,15 @@
         requirement.administradores !== '';
       const count = hasCount ? Number(requirement.administradores) : NaN;
       const message = complete
-        ? `Cargado correctamente${Number.isFinite(count) ? ` · ${count} administrador(es) detectado(s).` : '.'}`
+        ? `Cargado correctamente${Number.isFinite(count) ? ` · ${readingSummary(count)}` : '.'}`
         : '';
       setDocumentStatus(requirement.codigo, message, complete ? 'success' : '');
     }
   };
+
+  const readingSummary = count => count
+    ? `${count} administrador(es) detectado(s).`
+    : 'Persona natural sin representantes.';
 
   const setDocumentStatus = (code, message, state = '') => {
     const status = document.querySelector(`[data-document-status="${code}"]`);
@@ -330,7 +334,7 @@
       if (selectedFiles.get(code) !== file) return;
       button.disabled = false;
       const count = Number(result.administradores || 0);
-      setDocumentStatus(code, `Documento válido · ${count} administrador(es) detectado(s). Pulse Adjuntar.`, 'success');
+      setDocumentStatus(code, `Documento válido · ${readingSummary(count)} Pulse Adjuntar.`, 'success');
     } catch (error) {
       if (selectedFiles.get(code) === file) setDocumentStatus(code, error.message, 'error');
     }
@@ -366,7 +370,7 @@
       });
       if (selectedFiles.get(code) === file) selectedFiles.delete(code);
       const count = Number(result.administradores || 0);
-      const message = `Cargado correctamente · ${count} administrador(es) detectado(s).`;
+      const message = `Cargado correctamente · ${readingSummary(count)}`;
       setDocumentStatus(code, message, 'success');
       setStatus('request-status', '');
       await loadRequest();
