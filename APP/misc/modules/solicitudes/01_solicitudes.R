@@ -82,9 +82,7 @@
             ),
             racafeForms::racafeFormFooter(
               racafeForms::racafeButtonDownload("plantilla_masiva", "Descargar plantilla",
-                                                icon = "file-excel", ns = ns),
-              racafeForms::racafeButton("procesar_masivo", "Crear y enviar solicitudes",
-                                        icon = "paper-plane", ns = ns)
+                                                icon = "file-excel", ns = ns)
             )
           )
         )
@@ -95,7 +93,7 @@
 }
 
 # Contenido del archivo cargado, antes de crear las solicitudes
-.sol_vista_masiva_ui <- function(lote) {
+.sol_vista_masiva_ui <- function(lote, ns) {
   if (is.null(lote)) {
     return(p(class = "small", "Cargue el archivo para revisar su contenido."))
   }
@@ -124,7 +122,14 @@
       type = if (con_error) "warning" else "info", flush = TRUE
     ),
     racafeForms::racafeTable(c("Tercero", "Documento", "Correo", "Estado", "Detalle"),
-                             unname(filas), wrap = c(1L, 5L))
+                             unname(filas), wrap = c(1L, 5L)),
+    # Solo se puede crear con al menos una fila lista
+    if (con_error < length(filas)) {
+      racafeForms::racafeFormFooter(
+        racafeForms::racafeButton("procesar_masivo", "Crear y enviar solicitudes",
+                                  icon = "paper-plane", ns = ns)
+      )
+    }
   )
 }
 
@@ -460,12 +465,6 @@ SolicitudesServer <- function(id, usuario, recarga) {
                            error = conditionMessage))
     })
 
-    # Solo se puede crear con al menos una fila lista
-    observe({
-      lote <- lote_masivo()
-      racafeForms::racafeToggle("procesar_masivo", is.list(lote) && !all(nzchar(lote$errores)))
-    })
-
     # Nueva lectura del archivo, por si cambiaron las solicitudes, y confirmación del lote
     observeEvent(input$procesar_masivo, {
       tryCatch({
@@ -489,10 +488,12 @@ SolicitudesServer <- function(id, usuario, recarga) {
       })
     })
 
-    # Vista previa del archivo y, después de procesarlo, resultado por fila
+    # Vista previa del archivo y, después de procesarlo, resultado por fila. El resultado no
+    # incluye el botón de crear: repetir el lote exige cargar el archivo de nuevo
     output$resultado_masivo <- renderUI({
       if (is.null(resultado_masivo())) {
-        racafeForms::racafePanel("Vista previa del archivo", .sol_vista_masiva_ui(lote_masivo()))
+        racafeForms::racafePanel("Vista previa del archivo",
+                                 .sol_vista_masiva_ui(lote_masivo(), session$ns))
       } else {
         racafeForms::racafePanel("Resultado del envío",
                                  .sol_resultado_masivo_ui(resultado_masivo()))
